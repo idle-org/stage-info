@@ -17,11 +17,14 @@ The intended distribution is an extract-and-run executable, without installation
 admin rights or external command-line utilities. Release bundles and native
 Windows/macOS validation are still pending; this is not a released portable app.
 
-The main view puts each adapter's IP in large selectable text with a smaller
-netmask alongside it. Copy IP copies only the address; Copy mask includes the mask
-and prefix. Displays distinguish desktop pixels from active output signal pixels.
-A mismatch is highlighted. This describes the computer's reported output, not
-measurement after an external scaler, switcher or receiver.
+The dark, high-contrast main view puts each adapter's IP in large selectable text
+with its netmask directly below it. Copy IP copies only the address; Copy mask
+includes the mask and prefix. A persistent **Refresh now** button, F5 and Ctrl+R
+reload the information without restarting the app. Displays use paired cards to
+distinguish desktop pixels from active output signal pixels, collapsing into a
+single column in narrow windows. Matching and differing signals are marked with
+clear status labels. This describes the computer's reported output, not measurement
+after an external scaler, switcher or receiver.
 
 Optional `stage-info.json` lives **beside the executable**, not in the current
 working directory. No config is needed to launch. The app never writes settings or

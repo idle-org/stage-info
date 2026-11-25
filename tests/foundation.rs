@@ -77,16 +77,25 @@ fn versioned_config_contract() {
 fn gui_renders_demo_unavailable_and_config_error_states() {
     for demo in [false, true] {
         for tab in [Tab::Overview, Tab::Network, Tab::Displays] {
-            let mut app = stage_info::gui::App::new(
-                Ok(Config {
-                    version: 1,
-                    start_tab: tab,
-                }),
-                demo,
-            );
-            let ctx = eframe::egui::Context::default();
-            let output = ctx.run(Default::default(), |ctx| app.show(ctx));
-            assert!(!output.shapes.is_empty());
+            for size in [[420.0, 360.0], [780.0, 640.0]] {
+                let mut app = stage_info::gui::App::new(
+                    Ok(Config {
+                        version: 1,
+                        start_tab: tab,
+                    }),
+                    demo,
+                );
+                let ctx = eframe::egui::Context::default();
+                let input = eframe::egui::RawInput {
+                    screen_rect: Some(eframe::egui::Rect::from_min_size(
+                        eframe::egui::Pos2::ZERO,
+                        size.into(),
+                    )),
+                    ..Default::default()
+                };
+                let output = ctx.run(input, |ctx| app.show(ctx));
+                assert!(!output.shapes.is_empty());
+            }
         }
     }
     let mut app = stage_info::gui::App::new(Err("Invalid preferences".into()), false);
