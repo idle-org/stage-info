@@ -1,0 +1,88 @@
+# Stage Info implementation plan
+
+## Product boundary
+
+Open, read, copy, close. Prioritize Windows, with macOS and Linux backends behind
+the same model. Keep collection read-only and local. No monitoring graphs,
+benchmarks, driver management, network scanning or HWiNFO-style inventory.
+No elevation and no internet service to determine a public IP.
+
+## Interface
+
+- **At a glance:** connected adapter name and state; every assigned IPv4 address
+  with smaller adjacent mask/prefix; individual Copy IP and Copy mask buttons.
+  Never imply that one address is universally the correct show-network address.
+  Show Ethernet and Wi-Fi separately; group virtual/disconnected adapters in details.
+- **Displays:** one card per active output, friendly name and primary marker;
+  desktop resolution and active signal resolution side by side where space allows;
+  output refresh rate (distinguish 59.94 from 60 Hz), duplicate/extend mode.
+  Highlight differences without claiming the computer or downstream chain is broken.
+- All values selectable; controls have text labels, keyboard focus, and copy
+  acknowledgement. Use wrapping/scrolling at small sizes and high DPI.
+- Refresh collects in a worker with bounded requests; never block the UI. Keep
+  old results visibly marked stale while refreshing, clear failed sections, and
+  show per-section errors, observation time and manual retry. Never turn failure
+  into an empty successful result or overwrite live results with demo data.
+
+Suggested additions, in priority order (not implemented):
+
+| Location | Information | Event use |
+| --- | --- | --- |
+| Main | Computer name | Identify the playback/control machine in a handover |
+| Main | Link state; warning for self-assigned IPv4 | Spot unplugged cables or missing DHCP quickly |
+| Main | Refresh rate and primary output | Check playback cadence and screen assignment |
+| Network details | DHCP/manual, gateway, DNS, MAC, link speed | Match a rental network sheet and identify ports |
+| Network details | IPv6 with scope/interface, VPN and virtual adapters | Support mixed networks without cluttering IPv4 |
+| Display details | Connector, rotation, OS scaling, HDR, bit depth when exposed | Explain output differences at a switcher |
+| Display details | EDID preferred mode, separately labelled | Compare advertised preference with active output |
+| Later “Computer” tab | OS version, uptime, power source, default audio output | Brief operator handover; avoid hardware inventory |
+
+## Milestones and acceptance
+
+1. **Foundation (this task):** workspace crate, egui shell, explicit demo mode,
+   portable versioned config, basic models and tests. No live-data claims.
+   Existing Jenkins and cargo coverage commands include every workspace member;
+   the new GUI remains in coverage. No new badge or release workflow.
+2. **Windows network:** native `GetAdaptersAddresses`; preserve all unicast
+   addresses and prefix lengths, adapter identity/state, scope and provenance.
+   Add IPv6 before calling the collector complete. Test multiple NICs, VPN,
+   disconnected, no gateway, DHCP and link-local addresses. No localized
+   `ipconfig` parsing. Extend the model for per-section results and freshness.
+3. **Windows displays:** `GetDisplayConfigBufferSizes`, `QueryDisplayConfig` active
+   paths and `DisplayConfigGetDeviceInfo`. Resolve source and target indices with
+   bounds checks, virtual-mode flags and bounded retries on hotplug. Desktop source
+   pixels and target active signal pixels are independent; refresh rate retains
+   its rational value and displays to two decimals. DPI/logical coordinates and
+   EDID preference must never substitute for active signal. Distinguish physical
+   outputs from virtual/remote ones; unknown means unavailable.
+4. **Other platforms:** evaluate native address APIs (`getifaddrs`) and display
+   providers (CoreGraphics on macOS, DRM/XRandR or compositor protocols on Linux).
+   Verify which providers expose actual signal timing; unsupported Wayland or
+   restricted sessions must say unavailable rather than guess. Keep FreeBSD CI
+   compiling with a clearly unsupported provider until implemented.
+5. **Operator validation and portable packaging:** real Windows hardware with
+   1080p desktop/4K signal, equal modes, clone/extend, 59.94 Hz, rotated output,
+   docking/hotplug, remote desktop, high DPI and a machine with several NICs.
+   Test keyboard selection/copy, clipboard contents, small windows and clear
+   failure states on Windows/macOS/Linux. Package without FFprobe; settings stay
+   beside the executable and work from a read-only folder using defaults.
+
+Native API references to check during implementation:
+
+- [Microsoft QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig)
+  documents separate source/target modes and retry requirements during changes.
+- [Microsoft GetAdaptersAddresses](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses)
+- [Microsoft DISPLAYCONFIG_VIDEO_SIGNAL_INFO](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_video_signal_info)
+
+Automated gates: workspace fmt, clippy, tests, rustdoc and whole-application
+coverage. Add recorded backend fixtures and focused parser/API translation tests
+as collectors land; mocked data alone cannot validate actual Windows signal timing.
+
+## Foundation validation
+
+On 2026-11-25, workspace formatting, clippy with warnings denied, all-feature
+Rust tests and rustdoc passed, as did all 56 Python tests. Whole-workspace
+coverage passed at 89.14% against the 75% floor, including production GUI code.
+Headless egui tests render every tab in demo and unavailable states. A native
+Linux launch was attempted, but this session could connect to neither Wayland
+nor X11; visual/clipboard inspection and Windows/macOS builds remain pending.
