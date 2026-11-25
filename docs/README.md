@@ -26,6 +26,11 @@ single column in narrow windows. Matching and differing signals are marked with
 clear status labels. This describes the computer's reported output, not measurement
 after an external scaler, switcher or receiver.
 
+Adapter and display counts stay visible in the tabs and above each overview
+section. Each tab keeps its own scroll position, so reviewing a long network list
+does not move the display list. Interfaces without an assigned IPv4 address remain
+visible with a clear status instead of producing an empty card.
+
 Optional `stage-info.json` lives **beside the executable**, not in the current
 working directory. No config is needed to launch. The app never writes settings or
 collected information automatically. Invalid preferences produce a visible error

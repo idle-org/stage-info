@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Kept large setups manageable with per-tab scroll positions, adapter/display
+  counts, explicit no-address cards, a multi-device demo and stress coverage for
+  dozens of interfaces, addresses and monitors at compact and normal sizes.
+
 - Redesigned the desktop interface for fast backstage reading: strong visual
   hierarchy, responsive network and resolution cards, persistent refresh control
   with keyboard shortcuts, focused status banners and specific copy confirmation.

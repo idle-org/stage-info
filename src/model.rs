@@ -58,17 +58,48 @@ pub struct Snapshot {
 
 pub fn demo() -> Snapshot {
     Snapshot {
-        networks: vec![Network {
-            name: "Ethernet — example show network".into(),
-            addresses: vec![Address {
-                ip: Ipv4Addr::new(192, 0, 2, 10),
-                prefix: 24,
-            }],
-        }],
-        displays: vec![Display {
-            name: "Display 1 — example projector".into(),
-            desktop: Some(Pixels(1920, 1080)),
-            signal: Some(Pixels(3840, 2160)),
-        }],
+        networks: vec![
+            Network {
+                name: "Ethernet — example show network".into(),
+                addresses: vec![
+                    Address {
+                        ip: Ipv4Addr::new(192, 0, 2, 10),
+                        prefix: 24,
+                    },
+                    Address {
+                        ip: Ipv4Addr::new(198, 51, 100, 42),
+                        prefix: 24,
+                    },
+                ],
+            },
+            Network {
+                name: "Wi-Fi — example venue network".into(),
+                addresses: vec![Address {
+                    ip: Ipv4Addr::new(203, 0, 113, 27),
+                    prefix: 24,
+                }],
+            },
+            Network {
+                name: "USB Ethernet — example disconnected adapter".into(),
+                addresses: vec![],
+            },
+        ],
+        displays: vec![
+            Display {
+                name: "Display 1 — example projector".into(),
+                desktop: Some(Pixels(1920, 1080)),
+                signal: Some(Pixels(3840, 2160)),
+            },
+            Display {
+                name: "Display 2 — example confidence monitor".into(),
+                desktop: Some(Pixels(1920, 1080)),
+                signal: Some(Pixels(1920, 1080)),
+            },
+            Display {
+                name: "Display 3 — example output with unknown signal".into(),
+                desktop: Some(Pixels(1280, 720)),
+                signal: None,
+            },
+        ],
     }
 }

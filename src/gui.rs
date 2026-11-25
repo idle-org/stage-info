@@ -88,7 +88,14 @@ impl App {
                     .fill(egui::Color32::from_rgb(20, 24, 30))
                     .inner_margin(egui::Margin::symmetric(24, 10)),
             )
-            .show(ctx, |ui| navigation(ui, &mut self.tab));
+            .show(ctx, |ui| {
+                navigation(
+                    ui,
+                    &mut self.tab,
+                    self.snapshot.networks.len(),
+                    self.snapshot.displays.len(),
+                );
+            });
 
         let mut request = None;
         egui::CentralPanel::default()
@@ -99,7 +106,13 @@ impl App {
             )
             .show(ctx, |ui| {
                 self.notices(ui);
+                let scroll_id = match self.tab {
+                    Tab::Overview => "overview_scroll",
+                    Tab::Network => "network_scroll",
+                    Tab::Displays => "displays_scroll",
+                };
                 egui::ScrollArea::vertical()
+                    .id_salt(scroll_id)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -229,14 +242,15 @@ fn configure_theme(ctx: &egui::Context) {
     });
 }
 
-fn navigation(ui: &mut egui::Ui, current: &mut Tab) {
+fn navigation(ui: &mut egui::Ui, current: &mut Tab, networks: usize, displays: usize) {
     ui.horizontal(|ui| {
-        for (tab, label) in [
-            (Tab::Overview, "Overview"),
-            (Tab::Network, "Network"),
-            (Tab::Displays, "Displays"),
+        for (tab, label, count) in [
+            (Tab::Overview, "Overview", None),
+            (Tab::Network, "Network", Some(networks)),
+            (Tab::Displays, "Displays", Some(displays)),
         ] {
             let selected = *current == tab;
+            let label = count.map_or_else(|| label.into(), |count| format!("{label}  {count}"));
             let button =
                 egui::Button::new(egui::RichText::new(label).strong().color(if selected {
                     egui::Color32::WHITE
@@ -290,15 +304,17 @@ fn section_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, description: &
 }
 
 fn overview(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyRequest>) {
+    collection_heading(ui, "NETWORK CONNECTIONS", s.networks.len());
     network_cards(ui, s, copy);
     ui.add_space(18.0);
+    collection_heading(ui, "CONNECTED DISPLAYS", s.displays.len());
     display_cards(ui, s, copy);
 }
 fn network_details(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyRequest>) {
     section_heading(
         ui,
         "NETWORK",
-        "Addresses by connection",
+        &format!("Addresses by connection · {} found", s.networks.len()),
         "Each address stays attached to its adapter so show networks are easy to distinguish.",
     );
     network_cards(ui, s, copy);
@@ -313,7 +329,7 @@ fn display_details(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyReques
     section_heading(
         ui,
         "DISPLAYS",
-        "Desktop and output signal",
+        &format!("Desktop and output signal · {} found", s.displays.len()),
         "These values stay separate so Windows scaling and output conversion remain visible.",
     );
     display_cards(ui, s, copy);
@@ -323,6 +339,14 @@ fn display_details(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyReques
         "More signal details",
         "Refresh rate, connector, primary screen, duplicate or extend mode, scaling and HDR are planned.",
     );
+}
+
+fn collection_heading(ui: &mut egui::Ui, title: &str, count: usize) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).size(11.0).strong().color(MUTED));
+        pill(ui, ACCENT, &count.to_string());
+    });
+    ui.add_space(2.0);
 }
 
 fn network_cards(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyRequest>) {
@@ -343,6 +367,13 @@ fn network_cards(ui: &mut egui::Ui, s: &Snapshot, copy: &mut Option<CopyRequest>
                     .color(MUTED),
             );
             ui.add_space(6.0);
+            if network.addresses.is_empty() {
+                ui.label(
+                    egui::RichText::new("No IPv4 address assigned")
+                        .size(14.0)
+                        .color(MUTED),
+                );
+            }
             for (i, address) in network.addresses.iter().enumerate() {
                 if i > 0 {
                     ui.separator();
@@ -536,5 +567,75 @@ fn primary_copy(ui: &mut egui::Ui, text: &str) -> egui::Response {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.show(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Network;
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn many_interfaces_addresses_and_displays_scroll_in_every_tab() {
+        let networks = (0..24)
+            .map(|index| Network {
+                name: format!("Adapter {index:02} — long descriptive connection name"),
+                addresses: (1..=3)
+                    .map(|host| Address::new(Ipv4Addr::new(10, index, 0, host), 24).unwrap())
+                    .collect(),
+            })
+            .collect();
+        let displays = (0..16)
+            .map(|index| Display {
+                name: format!("Display {index:02} — long descriptive output name"),
+                desktop: Some(Pixels(1920, 1080)),
+                signal: Some(if index % 2 == 0 {
+                    Pixels(1920, 1080)
+                } else {
+                    Pixels(3840, 2160)
+                }),
+            })
+            .collect();
+        let mut app = App {
+            tab: Tab::Overview,
+            demo: false,
+            snapshot: Snapshot { networks, displays },
+            error: None,
+            config_error: None,
+            copied: None,
+        };
+
+        for size in [[420.0, 360.0], [780.0, 640.0]] {
+            let ctx = egui::Context::default();
+            for tab in [Tab::Overview, Tab::Network, Tab::Displays] {
+                app.tab = tab;
+                let first = ctx.run(input(size, vec![]), |ctx| app.show(ctx));
+                assert!(!first.shapes.is_empty());
+                let scrolled = ctx.run(
+                    input(
+                        size,
+                        vec![
+                            egui::Event::PointerMoved(egui::pos2(200.0, 300.0)),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, -800.0),
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ],
+                    ),
+                    |ctx| app.show(ctx),
+                );
+                assert!(!scrolled.shapes.is_empty());
+            }
+        }
+    }
+
+    fn input(size: [f32; 2], events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into())),
+            events,
+            ..Default::default()
+        }
     }
 }
