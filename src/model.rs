@@ -37,11 +37,61 @@ impl std::fmt::Display for Pixels {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefreshRate {
+    numerator: u32,
+    denominator: u32,
+}
+
+impl RefreshRate {
+    pub fn new(numerator: u32, denominator: u32) -> Result<Self, String> {
+        if numerator == 0 || denominator == 0 {
+            return Err("Refresh rate numerator and denominator must be non-zero".into());
+        }
+        Ok(Self {
+            numerator,
+            denominator,
+        })
+    }
+
+    pub fn label(self) -> String {
+        if self.numerator.is_multiple_of(self.denominator) {
+            format!("{} Hz", self.numerator / self.denominator)
+        } else {
+            format!(
+                "{:.2} Hz",
+                f64::from(self.numerator) / f64::from(self.denominator)
+            )
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScanFormat {
+    Progressive,
+    InterlacedUpperFirst,
+    InterlacedLowerFirst,
+    Interlaced,
+}
+
+impl ScanFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Progressive => "Progressive",
+            Self::InterlacedUpperFirst => "Interlaced · upper field first",
+            Self::InterlacedLowerFirst => "Interlaced · lower field first",
+            Self::Interlaced => "Interlaced",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Display {
     pub name: String,
     pub desktop: Option<Pixels>,
     pub signal: Option<Pixels>,
+    pub refresh_rate: Option<RefreshRate>,
+    pub scan_format: Option<ScanFormat>,
 }
 
 impl Display {
@@ -89,16 +139,22 @@ pub fn demo() -> Snapshot {
                 name: "Display 1 — example projector".into(),
                 desktop: Some(Pixels(1920, 1080)),
                 signal: Some(Pixels(3840, 2160)),
+                refresh_rate: Some(RefreshRate::new(60_000, 1_001).unwrap()),
+                scan_format: Some(ScanFormat::Progressive),
             },
             Display {
                 name: "Display 2 — example confidence monitor".into(),
                 desktop: Some(Pixels(1920, 1080)),
                 signal: Some(Pixels(1920, 1080)),
+                refresh_rate: Some(RefreshRate::new(50, 1).unwrap()),
+                scan_format: Some(ScanFormat::Progressive),
             },
             Display {
                 name: "Display 3 — example output with unknown signal".into(),
                 desktop: Some(Pixels(1280, 720)),
                 signal: None,
+                refresh_rate: None,
+                scan_format: None,
             },
         ],
     }

@@ -1,6 +1,6 @@
 use stage_info::{
     config::{Config, Tab},
-    model::{Address, Display, Pixels},
+    model::{Address, Display, Pixels, RefreshRate, ScanFormat},
     platform,
 };
 use std::net::Ipv4Addr;
@@ -28,6 +28,8 @@ fn missing_signal_is_not_inferred_from_desktop() {
         name: "Test".into(),
         desktop: Some(Pixels(1920, 1080)),
         signal: None,
+        refresh_rate: None,
+        scan_format: None,
     };
     assert!(!display.differs());
     display.signal = Some(Pixels(3840, 2160));
@@ -35,6 +37,25 @@ fn missing_signal_is_not_inferred_from_desktop() {
     display.signal = display.desktop;
     assert!(!display.differs());
     assert!(platform::collect().is_err());
+}
+
+#[test]
+fn signal_timing_preserves_fractional_rates_and_scan_format() {
+    assert_eq!(RefreshRate::new(60, 1).unwrap().label(), "60 Hz");
+    assert_eq!(RefreshRate::new(60_000, 1_001).unwrap().label(), "59.94 Hz");
+    assert_eq!(RefreshRate::new(24_000, 1_001).unwrap().label(), "23.98 Hz");
+    assert!(RefreshRate::new(0, 1).is_err());
+    assert!(RefreshRate::new(60, 0).is_err());
+    assert_eq!(ScanFormat::Progressive.label(), "Progressive");
+    assert_eq!(
+        ScanFormat::InterlacedUpperFirst.label(),
+        "Interlaced · upper field first"
+    );
+    assert_eq!(
+        ScanFormat::InterlacedLowerFirst.label(),
+        "Interlaced · lower field first"
+    );
+    assert_eq!(ScanFormat::Interlaced.label(), "Interlaced");
 }
 
 #[test]

@@ -23,7 +23,11 @@ Serialization preserves field values, but not whitespace, key order or omitted
 default fields. JSON comments are unsupported.
 
 Clipboard buttons currently copy plain text: IP only; dotted IPv4 mask followed
-by a space and `/prefix`; or pixel dimensions as `width × height`. Demo values
-are copied literally from the visibly labelled demo. These strings are for human
-use, not a versioned machine-readable report or import/round-trip format. There
-is no snapshot file export or import in the foundation.
+by a space and `/prefix`; pixel dimensions as `width × height`; or signal timing
+as `refresh Hz · scan format`, for example `59.94 Hz · Progressive`. Refresh rates
+use up to two decimal places, while exact integer rates omit decimals. Interlaced
+timing includes upper/lower field order when known. Missing timing components are
+omitted rather than inferred. Demo values are copied literally from the visibly
+labelled demo. These strings are for human use, not a versioned machine-readable
+report or import/round-trip format. There is no snapshot file export or import in
+the foundation.

@@ -7,6 +7,17 @@ the same model. Keep collection read-only and local. No monitoring graphs,
 benchmarks, driver management, network scanning or HWiNFO-style inventory.
 No elevation and no internet service to determine a public IP.
 
+Configuration mutations are deliberately outside the current application. Windows
+exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page)
+and display changes through [ChangeDisplaySettingsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changedisplaysettingsexa)
+or `SetDisplayConfig`, but applying them can disconnect the operator or blank a
+live output. Do not add setters to the information tabs. A future opt-in setup mode
+must enumerate supported values, test display modes with `CDS_TEST`, require an
+explicit apply action, show a confirmation countdown and automatically restore the
+previous configuration. Network changes need elevation handling, complete
+address/gateway/DNS semantics and a tested rollback path. Until all of those exist,
+remain read-only rather than exposing a partial setter.
+
 ## Interface
 
 - **At a glance:** connected adapter name and state; every assigned IPv4 address
@@ -15,7 +26,8 @@ No elevation and no internet service to determine a public IP.
   Show Ethernet and Wi-Fi separately; group virtual/disconnected adapters in details.
 - **Displays:** one card per active output, friendly name and primary marker;
   desktop resolution and active signal resolution side by side where space allows;
-  output refresh rate (distinguish 59.94 from 60 Hz), duplicate/extend mode.
+  output refresh rate (distinguish 59.94 from 60 Hz), progressive/interlaced scan
+  format and duplicate/extend mode.
   Highlight differences without claiming the computer or downstream chain is broken.
 - All values selectable; controls have text labels, keyboard focus, and copy
   acknowledgement. Use wrapping/scrolling at small sizes and high DPI.
@@ -30,7 +42,7 @@ Suggested additions, in priority order (not implemented):
 | --- | --- | --- |
 | Main | Computer name | Identify the playback/control machine in a handover |
 | Main | Link state; warning for self-assigned IPv4 | Spot unplugged cables or missing DHCP quickly |
-| Main | Refresh rate and primary output | Check playback cadence and screen assignment |
+| Main | Primary output | Check screen assignment |
 | Network details | DHCP/manual, gateway, DNS, MAC, link speed | Match a rental network sheet and identify ports |
 | Network details | IPv6 with scope/interface, VPN and virtual adapters | Support mixed networks without cluttering IPv4 |
 | Display details | Connector, rotation, OS scaling, HDR, bit depth when exposed | Explain output differences at a switcher |

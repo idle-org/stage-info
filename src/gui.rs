@@ -460,15 +460,22 @@ fn display_card(ui: &mut egui::Ui, d: &Display, copy: &mut Option<CopyRequest>) 
             }
         });
         ui.add_space(8.0);
+        let timing = signal_timing(d);
         if ui.available_width() >= 600.0 {
             ui.columns(2, |cols| {
-                resolution(&mut cols[0], "DESKTOP", d.desktop, copy);
-                resolution(&mut cols[1], "ACTIVE SIGNAL", d.signal, copy);
+                resolution(&mut cols[0], "DESKTOP", d.desktop, None, copy);
+                resolution(
+                    &mut cols[1],
+                    "ACTIVE SIGNAL",
+                    d.signal,
+                    timing.as_deref(),
+                    copy,
+                );
             });
         } else {
-            resolution(ui, "DESKTOP", d.desktop, copy);
+            resolution(ui, "DESKTOP", d.desktop, None, copy);
             ui.add_space(8.0);
-            resolution(ui, "ACTIVE SIGNAL", d.signal, copy);
+            resolution(ui, "ACTIVE SIGNAL", d.signal, timing.as_deref(), copy);
         }
         if d.differs() {
             ui.add_space(8.0);
@@ -488,6 +495,7 @@ fn resolution(
     ui: &mut egui::Ui,
     label: &str,
     pixels: Option<Pixels>,
+    timing: Option<&str>,
     copy: &mut Option<CopyRequest>,
 ) {
     egui::Frame::new()
@@ -504,17 +512,52 @@ fn resolution(
                     egui::Label::new(egui::RichText::new(&value).size(27.0).strong())
                         .selectable(true),
                 );
-                if ui.button("Copy resolution").clicked() {
+            } else {
+                ui.label(egui::RichText::new("Unavailable").size(23.0).color(MUTED));
+            }
+            if let Some(timing) = timing {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(timing)
+                            .size(14.0)
+                            .strong()
+                            .color(ACCENT),
+                    )
+                    .selectable(true),
+                );
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(pixels.is_some(), egui::Button::new("Copy resolution"))
+                    .clicked()
+                    && let Some(pixels) = pixels
+                {
                     *copy = Some(CopyRequest {
-                        value,
+                        value: pixels.to_string(),
                         description: format!("{label} resolution"),
                     });
                 }
-            } else {
-                ui.label(egui::RichText::new("Unavailable").size(23.0).color(MUTED));
-                ui.add_enabled(false, egui::Button::new("Copy resolution"));
-            }
+                if let Some(timing) = timing
+                    && ui.button("Copy timing").clicked()
+                {
+                    *copy = Some(CopyRequest {
+                        value: timing.into(),
+                        description: format!("{label} timing"),
+                    });
+                }
+            });
         });
+}
+
+fn signal_timing(display: &Display) -> Option<String> {
+    let mut parts = Vec::with_capacity(2);
+    if let Some(rate) = display.refresh_rate {
+        parts.push(rate.label());
+    }
+    if let Some(format) = display.scan_format {
+        parts.push(format.label().into());
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
@@ -594,6 +637,18 @@ mod tests {
                     Pixels(1920, 1080)
                 } else {
                     Pixels(3840, 2160)
+                }),
+                refresh_rate: Some(
+                    crate::model::RefreshRate::new(
+                        if index % 2 == 0 { 60 } else { 60_000 },
+                        if index % 2 == 0 { 1 } else { 1_001 },
+                    )
+                    .unwrap(),
+                ),
+                scan_format: Some(if index % 3 == 0 {
+                    crate::model::ScanFormat::InterlacedUpperFirst
+                } else {
+                    crate::model::ScanFormat::Progressive
                 }),
             })
             .collect();

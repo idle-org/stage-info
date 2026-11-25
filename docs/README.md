@@ -23,13 +23,22 @@ includes the mask and prefix. A persistent **Refresh now** button, F5 and Ctrl+R
 reload the information without restarting the app. Displays use paired cards to
 distinguish desktop pixels from active output signal pixels, collapsing into a
 single column in narrow windows. Matching and differing signals are marked with
-clear status labels. This describes the computer's reported output, not measurement
-after an external scaler, switcher or receiver.
+clear status labels. Active signals also show their exact fractional refresh rate
+to two decimals and progressive/interlaced scan format when the platform provides
+them; **Copy timing** copies both as one readable value. This describes the
+computer's reported output, not measurement after an external scaler, switcher or
+receiver.
 
 Adapter and display counts stay visible in the tabs and above each overview
 section. Each tab keeps its own scroll position, so reviewing a long network list
 does not move the display list. Interfaces without an assigned IPv4 address remain
 visible with a clear status instead of producing an empty card.
+
+Stage Info remains read-only. It does not set IP addresses or display modes: either
+operation can disconnect a control machine or blank a live output. A future setup
+mode would require an explicit opt-in, supported-value enumeration, preflight,
+confirmation and automatic rollback; it does not belong in the quick information
+workflow until those guarantees are implemented and tested on real Windows systems.
 
 Optional `stage-info.json` lives **beside the executable**, not in the current
 working directory. No config is needed to launch. The app never writes settings or

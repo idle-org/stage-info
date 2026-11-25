@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added selectable and copyable active-signal refresh rates and scan formats,
+  retaining fractional rates such as 59.94 Hz. Documented why IP/display setters
+  remain outside the read-only workflow and the safety requirements for any future
+  opt-in setup mode. Live platform collection is still pending.
+
 - Kept large setups manageable with per-tab scroll positions, adapter/display
   counts, explicit no-address cards, a multi-device demo and stress coverage for
   dozens of interfaces, addresses and monitors at compact and normal sizes.
