@@ -208,6 +208,9 @@ impl App {
         if let Some(e) = &self.error {
             banner(ui, WARNING, "LIVE INFORMATION UNAVAILABLE", e);
         }
+        for note in &self.snapshot.notes {
+            banner(ui, ACCENT, "PLATFORM NOTE", note);
+        }
         if let Some(n) = &self.copied {
             if n.at.elapsed() < Duration::from_secs(3) {
                 banner(
@@ -655,7 +658,11 @@ mod tests {
         let mut app = App {
             tab: Tab::Overview,
             demo: false,
-            snapshot: Snapshot { networks, displays },
+            snapshot: Snapshot {
+                networks,
+                displays,
+                notes: vec![],
+            },
             error: None,
             config_error: None,
             copied: None,

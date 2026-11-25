@@ -3,9 +3,10 @@
 A small, read-only desktop app for event, rental and staging crews: find an IP
 address or check what resolution the computer is sending, without a terminal.
 
-**Foundation only:** the egui shell, selectable values, copy buttons, portable
-preferences and data model exist. Native information collection is not implemented
-on any platform yet. Demo values are labelled and never presented as live data.
+Linux live collection is implemented. Network interfaces and IPv4 masks come from
+the native `getifaddrs` API. Active display modes come from core Wayland output
+events or X11 RandR. Demo values remain explicit and are never presented as live
+data. Windows and macOS collectors are still pending.
 
 ```sh
 cargo run --locked -p stage-info
@@ -13,9 +14,9 @@ cargo run --locked -p stage-info -- --demo
 cargo run --locked -p stage-info -- --config /path/to/stage-info.json
 ```
 
-The intended distribution is an extract-and-run executable, without installation,
-admin rights or external command-line utilities. Release bundles and native
-Windows/macOS validation are still pending; this is not a released portable app.
+The Linux app needs no admin rights or external command-line utilities. Portable
+release bundles and native Windows/macOS validation are still pending; this is not
+yet a released portable app.
 
 The dark, high-contrast main view puts each adapter's IP in large selectable text
 with its netmask directly below it. Copy IP copies only the address; Copy mask
@@ -39,6 +40,18 @@ operation can disconnect a control machine or blank a live output. A future setu
 mode would require an explicit opt-in, supported-value enumeration, preflight,
 confirmation and automatic rollback; it does not belong in the quick information
 workflow until those guarantees are implemented and tested on real Windows systems.
+
+## Linux behavior
+
+- All non-loopback interfaces are grouped by kernel interface name. Interfaces
+  without IPv4 remain visible; multiple addresses on one interface remain grouped.
+- Wayland reports each compositor output's current mode and refresh rate. Core
+  Wayland does not expose desktop canvas size or progressive/interlaced format, so
+  those values stay unavailable instead of being inferred.
+- X11 RandR reports the CRTC desktop size separately from the active output mode,
+  calculates fractional refresh from mode timing, and identifies interlaced modes.
+- If the desktop session does not expose output information, network collection
+  still succeeds and the GUI shows a platform note for the display limitation.
 
 Optional `stage-info.json` lives **beside the executable**, not in the current
 working directory. No config is needed to launch. The app never writes settings or

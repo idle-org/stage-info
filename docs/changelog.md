@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added live Linux collection without shell commands: non-loopback IPv4 interfaces
+  through `getifaddrs`, active Wayland modes and refresh rates, and X11 RandR CRTC,
+  signal, refresh and interlace information. Unsupported display sessions leave
+  network results usable and show a platform note. Validated on KDE Wayland with
+  three adapters and three outputs; X11 still needs native-session validation.
+
 - Added selectable and copyable active-signal refresh rates and scan formats,
   retaining fractional rates such as 59.94 Hz. Documented why IP/display setters
   remain outside the read-only workflow and the safety requirements for any future

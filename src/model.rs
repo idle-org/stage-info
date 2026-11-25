@@ -104,6 +104,7 @@ impl Display {
 pub struct Snapshot {
     pub networks: Vec<Network>,
     pub displays: Vec<Display>,
+    pub notes: Vec<String>,
 }
 
 pub fn demo() -> Snapshot {
@@ -157,5 +158,6 @@ pub fn demo() -> Snapshot {
                 scan_format: None,
             },
         ],
+        notes: vec![],
     }
 }

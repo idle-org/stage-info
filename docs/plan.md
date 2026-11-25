@@ -67,11 +67,11 @@ Suggested additions, in priority order (not implemented):
    its rational value and displays to two decimals. DPI/logical coordinates and
    EDID preference must never substitute for active signal. Distinguish physical
    outputs from virtual/remote ones; unknown means unavailable.
-4. **Other platforms:** evaluate native address APIs (`getifaddrs`) and display
-   providers (CoreGraphics on macOS, DRM/XRandR or compositor protocols on Linux).
-   Verify which providers expose actual signal timing; unsupported Wayland or
-   restricted sessions must say unavailable rather than guess. Keep FreeBSD CI
-   compiling with a clearly unsupported provider until implemented.
+4. **Other platforms:** Linux now uses native `getifaddrs`, core Wayland outputs
+   and X11 RandR. Wayland leaves desktop size and scan format unavailable because
+   its core protocol does not expose them; X11 keeps CRTC and mode pixels separate.
+   Add CoreGraphics on macOS later. Keep FreeBSD CI compiling with a clearly
+   unsupported provider until implemented.
 5. **Operator validation and portable packaging:** real Windows hardware with
    1080p desktop/4K signal, equal modes, clone/extend, 59.94 Hz, rotated output,
    docking/hotplug, remote desktop, high DPI and a machine with several NICs.
