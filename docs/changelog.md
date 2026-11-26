@@ -7,6 +7,9 @@
 - Publish Stage Info for the first time with portable Windows, Linux and two
   macOS architecture bundles. Linux collection is live; Windows and macOS remain
   clearly unsupported rather than showing sample values.
+- Make the missing-signal regression test independent of whether the build host
+  has a working desktop session; native collector behavior remains covered by its
+  platform tests and hardware validation notes.
 
 - Added live Linux collection without shell commands: non-loopback IPv4 interfaces
   through `getifaddrs`, active Wayland modes and refresh rates, and X11 RandR CRTC,

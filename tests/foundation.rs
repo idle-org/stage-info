@@ -1,7 +1,6 @@
 use stage_info::{
     config::{Config, Tab},
     model::{Address, Display, Pixels, RefreshRate, ScanFormat},
-    platform,
 };
 use std::net::Ipv4Addr;
 
@@ -36,7 +35,6 @@ fn missing_signal_is_not_inferred_from_desktop() {
     assert!(display.differs());
     display.signal = display.desktop;
     assert!(!display.differs());
-    assert!(platform::collect().is_err());
 }
 
 #[test]
