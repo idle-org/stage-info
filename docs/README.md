@@ -15,8 +15,9 @@ cargo run --locked -p stage-info -- --config /path/to/stage-info.json
 ```
 
 The Linux app needs no admin rights or external command-line utilities. Portable
-release bundles and native Windows/macOS validation are still pending; this is not
-yet a released portable app.
+archives are produced for Windows, Linux, Apple Silicon macOS and Intel macOS.
+Windows and macOS do not yet collect live values, and their native runtime
+validation remains pending.
 
 The dark, high-contrast main view puts each adapter's IP in large selectable text
 with its netmask directly below it. Copy IP copies only the address; Copy mask

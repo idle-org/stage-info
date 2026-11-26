@@ -1,0 +1,14 @@
+Stage Info portable quick start
+===============================
+
+Run stage-info (stage-info.exe on Windows). Use Refresh now, F5, or Ctrl+R to
+reload the network and display information without restarting the application.
+Values can be selected, and the copy buttons copy only the nearby value.
+
+Stage Info is read-only and does not change network or display settings. Linux
+has live collection. Windows and macOS currently show an explicit unsupported
+message rather than demo data; use --demo only when you intentionally want the
+labelled sample view.
+
+No installation, administrator access, Python, or external command is required.
+Optional stage-info.json preferences belong beside the executable.

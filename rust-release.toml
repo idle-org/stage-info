@@ -1,0 +1,12 @@
+# Overlay for stage-info: one self-contained binary and no FFprobe hook.
+[[package.bundles]]
+name = "portable"
+targets = ["x86_64-pc-windows-gnu", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin"]
+formats = { x86_64-pc-windows-gnu = "zip", x86_64-unknown-linux-gnu = "tgz", aarch64-apple-darwin = "zip", x86_64-apple-darwin = "zip" }
+archive-name = "{name}-{bundle}-{target}-v{version}"
+root = "{name}-{bundle}-{target}-v{version}"
+cargo-binaries = "all"
+files = [
+  { source = "LICENSE", destination = "LICENSES/MIT.txt", workspace-relative = true },
+  { source = "docs/stage-info/portable-quickstart.txt", destination = "README.txt", workspace-relative = true },
+]
