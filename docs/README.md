@@ -3,6 +3,8 @@
 A small, read-only desktop app for event, rental and staging crews: find an IP
 address or check what resolution the computer is sending, without a terminal.
 
+<img src="../../crates/stage-info/assets/app-icon.png" width="96" alt="Stage Info application icon">
+
 Linux live collection is implemented. Network interfaces and IPv4 masks come from
 the native `getifaddrs` API. Active display modes come from core Wayland output
 events or X11 RandR. Demo values remain explicit and are never presented as live

@@ -7,6 +7,11 @@ archive-name = "{name}-{bundle}-{target}-v{version}"
 root = "{name}-{bundle}-{target}-v{version}"
 cargo-binaries = "all"
 files = [
+  { source = "assets/app-icon.png", destination = "icons/stage-info/app-icon.png" },
+  { source = "assets/app-icon.ico", destination = "icons/stage-info/app-icon.ico" },
+  { source = "assets/app-icon.icns", destination = "icons/stage-info/app-icon.icns" },
+  { source = "scripts/create-desktop-launcher.py", destination = "scripts/create-desktop-launcher.py", workspace-relative = true },
+  { source = "scripts/desktop_icons.py", destination = "scripts/desktop_icons.py", workspace-relative = true },
   { source = "LICENSE", destination = "LICENSES/MIT.txt", workspace-relative = true },
   { source = "docs/stage-info/portable-quickstart.txt", destination = "README.txt", workspace-relative = true },
 ]

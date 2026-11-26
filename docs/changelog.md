@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added coordinated Stage Info artwork in source PNG, desktop PNG, Windows ICO
+  and macOS ICNS formats; embed it in the egui window and Windows executable,
+  support desktop launchers, include it in portable bundles and show it in both
+  READMEs. Native Windows/macOS visual acceptance remains pending.
+
 ## v0.8.0 — 2026-11-26
 
 - Publish Stage Info for the first time with portable Windows, Linux and two

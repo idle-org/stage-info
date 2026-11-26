@@ -26,6 +26,11 @@ fn main() -> eframe::Result {
         "Stage Info",
         eframe::NativeOptions {
             viewport: eframe::egui::ViewportBuilder::default()
+                .with_app_id("stage-info")
+                .with_icon(
+                    eframe::icon_data::from_png_bytes(include_bytes!("../assets/app-icon.png"))
+                        .expect("embedded application icon must be a valid PNG"),
+                )
                 .with_inner_size([780.0, 640.0])
                 .with_min_inner_size([420.0, 360.0]),
             ..Default::default()
