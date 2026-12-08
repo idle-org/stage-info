@@ -5,6 +5,7 @@
 use crate::model::Snapshot;
 
 pub mod classify;
+pub mod display_mode;
 
 #[cfg(unix)]
 mod unix_net;

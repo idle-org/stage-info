@@ -699,7 +699,7 @@ fn details_body(
     match &snapshot.displays {
         Ok(displays) => {
             for display in displays {
-                display_card(ui, displays, display, true, actions);
+                display_card(ui, displays, display, true, None, actions);
                 ui.add_space(8.0);
             }
         }

@@ -1,6 +1,7 @@
 //! Selectable values and explicit copy controls. Native queries and network
 //! discovery run on worker threads; rendering only reads their latest results.
 mod capture;
+mod display_match;
 mod machines;
 
 use crate::{
@@ -52,6 +53,7 @@ struct Actions {
     open_details: Option<String>,
     forget: Option<String>,
     remove_manual: Option<String>,
+    match_display: Option<display_match::MatchRequest>,
 }
 
 pub struct App {
@@ -77,6 +79,7 @@ pub struct App {
     /// Network tab: list adapters whose link is down. Session only.
     show_disconnected: bool,
     capture: Option<capture::Capture>,
+    display_match: display_match::DisplayMatch,
 }
 
 impl App {
@@ -104,6 +107,7 @@ impl App {
             machines: machines::MachinesUi::default(),
             show_disconnected: false,
             capture: None,
+            display_match: display_match::DisplayMatch::default(),
         };
         app.refresh();
         app
@@ -197,8 +201,10 @@ impl App {
         self.live = Some(live);
     }
 
-    /// Stop sharing and say goodbye; used when the window closes.
+    /// Put back any unconfirmed desktop size, stop sharing and say goodbye;
+    /// used when the window closes.
     pub fn shutdown(&mut self) {
+        self.restore_unconfirmed();
         if let Some(discovery) = self.discovery.take() {
             discovery.stop();
         }
@@ -348,6 +354,7 @@ impl App {
                     Tab::Displays => "displays_scroll",
                     Tab::Machines => "machines_scroll",
                 };
+                let offer = self.match_offer();
                 let first_read = self.updated.is_none() && self.tab != Tab::Machines;
                 egui::ScrollArea::vertical()
                     .id_salt(scroll_id)
@@ -360,7 +367,7 @@ impl App {
                         }
                         match self.tab {
                             Tab::Overview => {
-                                overview(ui, &self.snapshot, &mut actions);
+                                overview(ui, &self.snapshot, offer, &mut actions);
                                 self.machines_strip(ui, &mut actions);
                             }
                             Tab::Machines => self.machines_tab(ui, &mut actions),
@@ -370,12 +377,19 @@ impl App {
                                 &mut self.show_disconnected,
                                 &mut actions,
                             ),
-                            Tab::Displays => display_details(ui, &self.snapshot, &mut actions),
+                            Tab::Displays => {
+                                display_details(ui, &self.snapshot, offer, &mut actions)
+                            }
                         }
                     });
             });
 
         self.details_window(ctx, &mut actions);
+        if let Some(request) = actions.match_display.take() {
+            self.start_match(request);
+        }
+        self.poll_match(ctx);
+        self.match_dialog(ctx);
         if let Some(tab) = actions.tab {
             self.tab = tab;
         }
@@ -596,6 +610,7 @@ impl App {
     }
 
     fn notices(&mut self, ui: &mut egui::Ui) {
+        self.match_notice(ui);
         if self.demo {
             banner(
                 ui,
@@ -770,7 +785,12 @@ fn collection_heading(ui: &mut egui::Ui, title: &str, count: Option<usize>) -> e
 
 // ------------------------------------------------------------------ overview
 
-fn overview(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
+fn overview(
+    ui: &mut egui::Ui,
+    s: &Snapshot,
+    offer: Option<display_match::MatchOffer>,
+    actions: &mut Actions,
+) {
     match &s.networks {
         Err(error) => {
             collection_heading(ui, "NETWORK CONNECTIONS", None);
@@ -813,7 +833,7 @@ fn overview(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
         }
         Ok(displays) => {
             collection_heading(ui, "CONNECTED DISPLAYS", Some(displays.len()));
-            display_cards(ui, displays, false, actions);
+            display_cards(ui, displays, false, offer, actions);
         }
     }
 }
@@ -1071,7 +1091,12 @@ fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, actions: &mut Action
 
 // ------------------------------------------------------------------ displays
 
-fn display_details(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
+fn display_details(
+    ui: &mut egui::Ui,
+    s: &Snapshot,
+    offer: Option<display_match::MatchOffer>,
+    actions: &mut Actions,
+) {
     match &s.displays {
         Err(error) => {
             section_heading(ui, "DISPLAYS", "Desktop and output signal", "");
@@ -1084,12 +1109,18 @@ fn display_details(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
                 &format!("Desktop and output signal · {} found", displays.len()),
                 "These values stay separate so OS scaling, rotation and output conversion remain visible.",
             );
-            display_cards(ui, displays, true, actions);
+            display_cards(ui, displays, true, offer, actions);
         }
     }
 }
 
-fn display_cards(ui: &mut egui::Ui, displays: &[Display], detailed: bool, actions: &mut Actions) {
+fn display_cards(
+    ui: &mut egui::Ui,
+    displays: &[Display],
+    detailed: bool,
+    offer: Option<display_match::MatchOffer>,
+    actions: &mut Actions,
+) {
     if displays.is_empty() {
         empty_card(
             ui,
@@ -1099,7 +1130,7 @@ fn display_cards(ui: &mut egui::Ui, displays: &[Display], detailed: bool, action
         return;
     }
     for display in displays {
-        display_card(ui, displays, display, detailed, actions);
+        display_card(ui, displays, display, detailed, offer, actions);
         ui.add_space(10.0);
     }
 }
@@ -1109,6 +1140,8 @@ fn display_card(
     all: &[Display],
     d: &Display,
     detailed: bool,
+    // `None` for other machines' displays and systems that cannot change them.
+    offer: Option<display_match::MatchOffer>,
     actions: &mut Actions,
 ) {
     let duplicates = duplicates_of(all, d);
@@ -1161,6 +1194,12 @@ fn display_card(
                 ))
                 .color(WARNING),
             );
+            if let Some(offer) = offer
+                && let Some(request) =
+                    display_match::match_button(ui, offer, d, !duplicates.is_empty())
+            {
+                actions.match_display = Some(request);
+            }
         }
         if let Some(rotation) = d.rotation.filter(|r| *r != Rotation::None) {
             ui.label(
@@ -1409,6 +1448,7 @@ mod tests {
             machines: machines::MachinesUi::default(),
             show_disconnected: false,
             capture: None,
+            display_match: display_match::DisplayMatch::default(),
         }
     }
 
@@ -1493,6 +1533,62 @@ mod tests {
         )
         .with_capture(std::env::temp_dir());
         assert!(live.capture.is_none());
+    }
+
+    /// A refused desktop change ends with a visible notice and no stuck job.
+    /// (Off Windows, and for an output that does not exist, it is always refused.)
+    #[test]
+    fn refused_display_match_reports_and_leaves_nothing_pending() {
+        let mut app = app_with(model::demo());
+        app.start_match(display_match::MatchRequest {
+            display: "Missing output".into(),
+            source: r"\\.\STAGEINFO-NO-SUCH-DISPLAY".into(),
+            size: crate::model::Pixels(1920, 1080),
+        });
+        assert!(app.display_match.busy());
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while app.display_match.busy() {
+            assert!(Instant::now() < deadline, "display change never finished");
+            let _ = ctx.run(input([780.0, 640.0], vec![]), |ctx| app.show(ctx));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let output = ctx.run(input([780.0, 640.0], vec![]), |ctx| app.show(ctx));
+        assert!(!output.shapes.is_empty());
+        app.restore_unconfirmed();
+        // Demo sessions never start a change.
+        let mut demo = App::new(Ok(Config::default()), None, true);
+        demo.start_match(display_match::MatchRequest {
+            display: "x".into(),
+            source: "x".into(),
+            size: crate::model::Pixels(1, 1),
+        });
+        assert!(!demo.display_match.busy());
+    }
+
+    #[test]
+    fn match_button_renders_in_every_state() {
+        let displays = model::demo().displays.unwrap();
+        let ctx = egui::Context::default();
+        for (demo, busy, duplicated) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let _ = ctx.run(input([780.0, 640.0], vec![]), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let offer = display_match::MatchOffer { demo, busy };
+                    let mut actions = Actions::default();
+                    for display in &displays {
+                        display_card(ui, &displays, display, true, Some(offer), &mut actions);
+                        assert!(
+                            display_match::match_button(ui, offer, display, duplicated).is_none()
+                        );
+                    }
+                });
+            });
+        }
     }
 
     #[test]

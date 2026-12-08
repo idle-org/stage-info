@@ -1,6 +1,6 @@
 # Stage Info
 
-A small, read-only desktop app for event, rental and staging crews: find an IP
+A small desktop app for event, rental and staging crews: find an IP
 address, check what resolution the computer is sending, and see every other
 show computer by its role (PowerPoint Main, PC Video 1, Timer…), without a terminal.
 
@@ -75,10 +75,15 @@ or receiver.
 [Finding other machines](#finding-other-machines). Overview also shows them as
 compact tiles.
 
-Each tab keeps its own scroll position. Stage Info remains read-only. It does not
-set IP addresses or display modes: either operation can disconnect a control
-machine or blank a live output. See the [plan](plan.md) for the safety
-requirements of any future setup mode.
+Each tab keeps its own scroll position. Stage Info reads; it does not set IP
+addresses or output modes, which can disconnect a control machine or blank a live
+output. The one exception, on Windows only, is **Match desktop to signal** on a
+display whose desktop and signal differ: it resizes that desktop to the signal
+already being sent (`ChangeDisplaySettingsEx`, checked with `CDS_TEST` first,
+applied for the session, then kept or restored after a 15-second confirmation).
+It is offered for this computer only, never for duplicated, virtual or remote
+outputs, other machines, or example data; other systems do not show it. See the
+[manual](manual.md#4-display-outputs--displays) and [plan](plan.md).
 
 ## Finding other machines
 

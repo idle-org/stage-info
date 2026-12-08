@@ -10,6 +10,13 @@
   disconnected connections** (also in other machines' details); opening the
   list scrolls to it.
 - Added a short [manual](manual.md) with screenshots of every tab.
+- Windows: **Match desktop to signal** on displays whose desktop and signal
+  sizes differ resizes the desktop to the signal already sent (refresh rate kept
+  when possible), via `ChangeDisplaySettingsEx` with `CDS_TEST`, a session-only
+  apply and a 15 s Keep/put-back countdown that also restores on close. Not
+  offered for duplicated, virtual, remote or other machines' outputs, example
+  data, or on other systems. Tested: refusal path on Linux and under Wine; not
+  yet on real Windows display hardware.
 
 ## v0.8.8 — 2026-12-08
 

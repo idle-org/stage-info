@@ -2,8 +2,8 @@
 
 Stage Info shows, on one screen, what a show computer is: its role, its IP
 addresses and what it sends to each display, plus every other show computer
-running Stage Info. It changes nothing on the computer. All screenshots use
-labelled example data.
+running Stage Info. It changes nothing on the computer, except one desktop
+size on Windows when you ask (below). All screenshots use labelled example data.
 
 ## Start
 
@@ -57,6 +57,16 @@ signal**, what actually leaves the computer, with the exact refresh rate
 card says so and names the scaling: the graphics driver is resizing the picture,
 which often explains a soft image at a projector or switcher. Matching outputs
 and duplicated (cloned) outputs are labelled.
+
+**Match desktop to signal (Windows).** Under a differing output, this button
+sets the desktop to the size of the signal already leaving the computer, so the
+picture is sent pixel for pixel. The signal itself does not change. The screen
+may go dark for a moment, then a dialog asks **Keep this desktop size?** Click
+**Keep** within 15 seconds, or the previous size comes back by itself (also if
+the dialog is off screen or Stage Info closes). The button is unavailable for
+duplicated outputs, virtual or remote outputs, and with example data; change
+those in Windows display settings. Text and icons look smaller afterwards when
+the desktop grows: adjust Windows scaling if needed.
 
 ## 5. Other show computers — Machines
 

@@ -20,12 +20,19 @@ Configuration mutations are deliberately outside the current application. Window
 exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page)
 and display changes through [ChangeDisplaySettingsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changedisplaysettingsexa)
 or `SetDisplayConfig`, but applying them can disconnect the operator or blank a
-live output. Do not add setters to the information tabs. A future opt-in setup mode
-must enumerate supported values, test display modes with `CDS_TEST`, require an
-explicit apply action, show a confirmation countdown and automatically restore the
-previous configuration. Network changes need elevation handling, complete
-address/gateway/DNS semantics and a tested rollback path. Until all of those exist,
-remain read-only rather than exposing a partial setter.
+live output. Do not add general setters to the information tabs. Any change must
+test the mode with `CDS_TEST`, require an explicit apply action, show a
+confirmation countdown and automatically restore the previous configuration.
+Network changes need elevation handling, complete address/gateway/DNS semantics
+and a tested rollback path; until those exist, network settings stay read-only.
+
+The single exception (Windows, requested by operators) is **Match desktop to
+signal**: when an output's desktop and active signal differ, resize that desktop
+to the signal it already sends, so the driver stops scaling. It never changes the
+signal, refresh rate or other outputs; it is limited to local, non-duplicated,
+non-virtual outputs; it is tested with `CDS_TEST`, applied without saving, and
+saved only when the user keeps it within 15 s, otherwise (and on window close)
+restored. Other systems do not offer it.
 
 ## Interface
 
@@ -104,6 +111,15 @@ Automated gates: workspace fmt, clippy, tests, rustdoc and whole-application
 coverage. Native code copies values into plain records in `platform/classify.rs`;
 recorded Windows adapter and display-path fixtures exercise the translation on
 every host. Mocked data alone cannot validate actual Windows signal timing.
+
+## Desktop matching validation
+
+Pure parts (target size in desktop orientation, eligibility, result-code
+messages) are tested on every host; the GUI flow is tested to end with a clear
+notice when Windows refuses, which the Windows test build exercised under Wine
+with a real `ChangeDisplaySettingsExW` call. Not yet tested on real Windows
+hardware: a 1080p desktop on a 4K signal, a rotated output, 59.94 Hz (refresh
+kept), the countdown restore, Keep surviving a reboot, and multi-GPU systems.
 
 ## Machine discovery validation
 
