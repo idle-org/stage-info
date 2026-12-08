@@ -31,6 +31,16 @@ struct Args {
     renderer: Renderer,
 }
 
+/// `--config PATH`, or `stage-info.json` beside the executable.
+fn config_location(args: &Args) -> Option<PathBuf> {
+    match &args.config {
+        Some(path) => Some(path.clone()),
+        None => std::env::current_exe()
+            .ok()
+            .map(|path| path.with_file_name("stage-info.json")),
+    }
+}
+
 fn main() -> ExitCode {
     #[cfg(windows)]
     windows_startup::prepare();
@@ -42,7 +52,11 @@ fn main() -> ExitCode {
         } else {
             platform::collect()
         };
-        print!("{}", report::text(&snapshot, args.demo));
+        let role = config_location(&args)
+            .and_then(|path| Config::load(&path, args.config.is_some()).ok())
+            .map(|config| config.role)
+            .unwrap_or_default();
+        print!("{}", report::text(&snapshot, &role, args.demo));
         return if snapshot.networks.is_err() && snapshot.displays.is_err() {
             ExitCode::FAILURE
         } else {
@@ -50,11 +64,10 @@ fn main() -> ExitCode {
         };
     }
 
-    let config = match &args.config {
-        Some(path) => Config::load(path, true),
-        None => std::env::current_exe()
-            .map_err(|e| e.to_string())
-            .and_then(|path| Config::load(&path.with_file_name("stage-info.json"), false)),
+    let config_path = config_location(&args);
+    let config = match &config_path {
+        Some(path) => Config::load(path, args.config.is_some()),
+        None => Err("Cannot locate the executable to find stage-info.json".into()),
     };
     let renderer = match args.renderer {
         Renderer::Auto | Renderer::Glow => eframe::Renderer::Glow,
@@ -76,7 +89,7 @@ fn main() -> ExitCode {
                 .with_min_inner_size([420.0, 360.0]),
             ..Default::default()
         },
-        Box::new(move |_| Ok(Box::new(gui::App::new(config, demo)))),
+        Box::new(move |_| Ok(Box::new(gui::App::new(config, config_path, demo)))),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,

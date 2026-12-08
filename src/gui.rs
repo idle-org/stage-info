@@ -1,7 +1,10 @@
-//! Selectable values and explicit copy controls. Native queries run on a worker
-//! thread; rendering only reads the latest snapshot.
+//! Selectable values and explicit copy controls. Native queries and network
+//! discovery run on worker threads; rendering only reads their latest results.
+mod machines;
+
 use crate::{
-    config::{Config, Tab},
+    config::{Config, ROLE_MAX_CHARS, Tab, clean_role},
+    discovery::{self, Discovery, Identity, Ports},
     model::{
         self, Address, Display, DisplayKind, LinkState, Network, Pixels, Rotation, Snapshot,
         duplicates_of, speed_label,
@@ -10,6 +13,7 @@ use crate::{
 };
 use eframe::egui;
 use std::{
+    path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
@@ -44,36 +48,141 @@ struct Pending {
 struct Actions {
     copy: Option<CopyRequest>,
     tab: Option<Tab>,
+    open_details: Option<String>,
+    forget: Option<String>,
+    remove_manual: Option<String>,
 }
 
 pub struct App {
     tab: Tab,
     demo: bool,
     snapshot: Snapshot,
+    /// Latest live reading, kept while demo data is shown; feeds discovery.
+    live: Option<Snapshot>,
     /// When the shown snapshot was collected; `None` before the first result.
     updated: Option<Instant>,
     pending: Option<Pending>,
+    config: Config,
+    /// Where explicit saves go; `None` when the location is unknown.
+    config_path: Option<PathBuf>,
     config_error: Option<String>,
+    save_error: Option<String>,
     copied: Option<CopyNotice>,
+    /// Text being edited for the machine role; `None` when not editing.
+    role_edit: Option<String>,
+    window_title: String,
+    discovery: Option<Discovery>,
+    machines: machines::MachinesUi,
 }
 
 impl App {
-    pub fn new(config: Result<Config, String>, demo: bool) -> Self {
-        let (tab, config_error) = match config {
-            Ok(c) => (c.start_tab, None),
-            Err(e) => (Tab::Overview, Some(e)),
+    /// `config_path` is where explicit saves (role, sharing, manual machines) go.
+    pub fn new(config: Result<Config, String>, config_path: Option<PathBuf>, demo: bool) -> Self {
+        let (config, config_error) = match config {
+            Ok(config) => (config, None),
+            Err(error) => (Config::default(), Some(error)),
         };
         let mut app = Self {
-            tab,
+            tab: config.start_tab,
             demo,
             snapshot: Snapshot::default(),
+            live: None,
             updated: None,
             pending: None,
+            config,
+            config_path,
             config_error,
+            save_error: None,
             copied: None,
+            role_edit: None,
+            window_title: String::new(),
+            discovery: None,
+            machines: machines::MachinesUi::default(),
         };
         app.refresh();
         app
+    }
+
+    /// The machine role, empty when not set.
+    pub fn role(&self) -> &str {
+        &self.config.role
+    }
+
+    /// Persist the configuration after an explicit user action. A failure keeps
+    /// the change for this session and is shown; it never blocks the window.
+    fn save_config(&mut self) {
+        self.save_error = if self.config_error.is_some() {
+            // Never replace a file that could not be read; the user may want it back.
+            Some("The preferences file could not be read, so it was left untouched".into())
+        } else {
+            match &self.config_path {
+                Some(path) => self.config.save(path).err(),
+                None => Some("The preferences location is unknown".into()),
+            }
+        };
+    }
+
+    fn set_role(&mut self, role: &str) {
+        let role = clean_role(role);
+        self.config.role = role.clone();
+        if let Some(discovery) = &self.discovery {
+            discovery.set_role(&role);
+        }
+        self.save_config();
+    }
+
+    /// Start or stop network sharing. Stopping happens off the UI thread.
+    pub fn set_sharing(&mut self, on: bool) {
+        self.config.sharing = on;
+        self.save_config();
+        if on {
+            if let Some(live) = self.live.clone() {
+                self.start_discovery(&live);
+            }
+        } else if let Some(discovery) = self.discovery.take() {
+            let _ = std::thread::Builder::new()
+                .name("stage-info-stop".into())
+                .spawn(move || discovery.stop());
+        }
+    }
+
+    fn start_discovery(&mut self, live: &Snapshot) {
+        if self.discovery.is_some() || !self.config.sharing {
+            return;
+        }
+        let name = live
+            .computer
+            .clone()
+            .unwrap_or_else(|| "Unnamed computer".into());
+        let identity = Identity {
+            id: discovery::machine_id(&name, Some(live)),
+            name,
+            role: self.config.role.clone(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            os: std::env::consts::OS.into(),
+            port: 0,
+            addresses: discovery::announced_addresses(live),
+        };
+        let started = Discovery::start(identity, &self.config.manual_peers, Ports::default());
+        started.set_snapshot(live);
+        self.discovery = Some(started);
+    }
+
+    /// Every live reading updates what this machine discloses.
+    fn on_live(&mut self, live: Snapshot) {
+        if let Some(discovery) = &self.discovery {
+            discovery.set_snapshot(&live);
+        } else {
+            self.start_discovery(&live);
+        }
+        self.live = Some(live);
+    }
+
+    /// Stop sharing and say goodbye; used when the window closes.
+    pub fn shutdown(&mut self) {
+        if let Some(discovery) = self.discovery.take() {
+            discovery.stop();
+        }
     }
 
     /// True while a live collection is running.
@@ -127,9 +236,10 @@ impl App {
                 self.pending = None;
                 // Never let a late live answer replace the visibly labelled demo.
                 if !self.demo {
-                    self.snapshot = snapshot;
+                    self.snapshot = snapshot.clone();
                     self.updated = Some(Instant::now());
                 }
+                self.on_live(snapshot);
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
@@ -142,7 +252,7 @@ impl App {
 
     fn copy_summary(&mut self) -> CopyRequest {
         CopyRequest {
-            value: report::text(&self.snapshot, self.demo),
+            value: report::text(&self.snapshot, &self.config.role, self.demo),
             description: "Summary".into(),
         }
     }
@@ -155,6 +265,15 @@ impl App {
         } else if self.updated.is_some() {
             // Keep the "updated N s ago" label honest.
             ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        let title = if self.config.role.is_empty() {
+            "Stage Info".to_string()
+        } else {
+            format!("{} — Stage Info", self.config.role)
+        };
+        if title != self.window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
         }
         let mut actions = Actions::default();
         ctx.input_mut(|i| {
@@ -186,11 +305,13 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(24, 10)),
             )
             .show(ctx, |ui| {
+                let machines = self.machines_online();
                 navigation(
                     ui,
                     &mut self.tab,
                     self.snapshot.networks.as_ref().ok().map(Vec::len),
                     self.snapshot.displays.as_ref().ok().map(Vec::len),
+                    machines,
                 );
             });
 
@@ -206,8 +327,9 @@ impl App {
                     Tab::Overview => "overview_scroll",
                     Tab::Network => "network_scroll",
                     Tab::Displays => "displays_scroll",
+                    Tab::Machines => "machines_scroll",
                 };
-                let first_read = self.updated.is_none();
+                let first_read = self.updated.is_none() && self.tab != Tab::Machines;
                 egui::ScrollArea::vertical()
                     .id_salt(scroll_id)
                     .auto_shrink([false, false])
@@ -218,16 +340,22 @@ impl App {
                             return;
                         }
                         match self.tab {
-                            Tab::Overview => overview(ui, &self.snapshot, &mut actions),
+                            Tab::Overview => {
+                                overview(ui, &self.snapshot, &mut actions);
+                                self.machines_strip(ui, &mut actions);
+                            }
+                            Tab::Machines => self.machines_tab(ui, &mut actions),
                             Tab::Network => network_details(ui, &self.snapshot, &mut actions),
                             Tab::Displays => display_details(ui, &self.snapshot, &mut actions),
                         }
                     });
             });
 
+        self.details_window(ctx, &mut actions);
         if let Some(tab) = actions.tab {
             self.tab = tab;
         }
+        self.apply_machine_actions(&mut actions);
         if let Some(CopyRequest { value, description }) = actions.copy {
             ctx.copy_text(value);
             self.copied = Some(CopyNotice {
@@ -238,6 +366,15 @@ impl App {
     }
 
     fn header(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
+        ui.label(
+            egui::RichText::new("STAGE INFO")
+                .size(12.0)
+                .strong()
+                .color(ACCENT),
+        );
+        // The role gets a full-width row of its own, above everything else.
+        self.role_block(ui);
+        ui.add_space(6.0);
         if ui.available_width() < 700.0 {
             self.header_title(ui);
             ui.add_space(6.0);
@@ -253,24 +390,142 @@ impl App {
     }
 
     fn header_title(&self, ui: &mut egui::Ui) {
-        ui.label(
-            egui::RichText::new("STAGE INFO")
-                .size(12.0)
-                .strong()
-                .color(ACCENT),
-        );
         let title = self
             .snapshot
             .computer
             .as_deref()
             .unwrap_or("This computer, at a glance");
-        ui.add(egui::Label::new(egui::RichText::new(title).size(25.0).strong()).selectable(true))
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                egui::RichText::new("COMPUTER")
+                    .size(10.0)
+                    .strong()
+                    .color(MUTED),
+            );
+            ui.add(
+                egui::Label::new(egui::RichText::new(title).size(17.0).strong()).selectable(true),
+            )
             .on_hover_text("Computer name");
+        });
         ui.label(
             egui::RichText::new(self.status_line())
                 .size(13.0)
                 .color(MUTED),
         );
+    }
+
+    /// The machine role is the first thing people read: large, accented, and
+    /// impossible to miss when it is not set yet.
+    fn role_block(&mut self, ui: &mut egui::Ui) {
+        let mut save = None;
+        let mut cancel = false;
+        if let Some(edit) = &mut self.role_edit {
+            egui::Frame::new()
+                .fill(SELECTED.gamma_multiply(0.6))
+                .stroke(egui::Stroke::new(2.0_f32, ACCENT))
+                .corner_radius(10)
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new("MACHINE ROLE").size(11.0).strong().color(ACCENT));
+                    ui.label(
+                        egui::RichText::new(
+                            "What this computer does in the show. Other Stage Info machines see it.",
+                        )
+                        .size(12.0)
+                        .color(MUTED),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        let field = ui.add(
+                            egui::TextEdit::singleline(edit)
+                                .hint_text("e.g. PowerPoint Main, PC Video 1, Timer")
+                                .char_limit(ROLE_MAX_CHARS)
+                                .font(egui::FontId::proportional(22.0))
+                                .desired_width(320.0),
+                        );
+                        if !field.has_focus() && !field.lost_focus() {
+                            field.request_focus();
+                        }
+                        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if ui
+                            .add(egui::Button::new(egui::RichText::new("Save role").strong()).fill(ACCENT))
+                            .clicked()
+                            || enter
+                        {
+                            save = Some(edit.clone());
+                        }
+                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            cancel = true;
+                        }
+                    });
+                });
+        } else if self.config.role.is_empty() {
+            let clicked = egui::Frame::new()
+                .fill(WARNING.gamma_multiply(0.10))
+                .stroke(egui::Stroke::new(2.0_f32, WARNING))
+                .corner_radius(10)
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new("MACHINE ROLE NOT SET")
+                            .size(11.0)
+                            .strong()
+                            .color(WARNING),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Name what this computer does, e.g. PowerPoint Main, PC Video 1 or Timer, so the crew can tell machines apart.",
+                        )
+                        .size(13.0),
+                    );
+                    ui.add(egui::Button::new(egui::RichText::new("Set machine role").strong()).fill(SELECTED))
+                        .clicked()
+                })
+                .inner;
+            if clicked {
+                self.role_edit = Some(String::new());
+            }
+        } else {
+            let role = self.config.role.clone();
+            let clicked = egui::Frame::new()
+                .fill(SELECTED.gamma_multiply(0.55))
+                .stroke(egui::Stroke::new(2.0_f32, ACCENT))
+                .corner_radius(10)
+                .inner_margin(egui::Margin::symmetric(14, 8))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new("MACHINE ROLE")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(ACCENT),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&role)
+                                        .size(30.0)
+                                        .strong()
+                                        .color(egui::Color32::WHITE),
+                                )
+                                .selectable(true),
+                            )
+                            .on_hover_text("What this computer does in the show");
+                        });
+                        ui.button("Edit role").clicked()
+                    })
+                    .inner
+                })
+                .inner;
+            if clicked {
+                self.role_edit = Some(role);
+            }
+        }
+        if let Some(role) = save {
+            self.role_edit = None;
+            self.set_role(&role);
+        } else if cancel {
+            self.role_edit = None;
+        }
     }
 
     fn status_line(&self) -> String {
@@ -330,6 +585,14 @@ impl App {
                 WARNING,
                 "DEMO DATA",
                 "These are examples. They do not describe this computer.",
+            );
+        }
+        if let Some(e) = &self.save_error {
+            banner(
+                ui,
+                WARNING,
+                "PREFERENCES NOT SAVED",
+                &format!("{e}. The change applies until Stage Info closes."),
             );
         }
         if let Some(e) = &self.config_error {
@@ -412,12 +675,14 @@ fn navigation(
     current: &mut Tab,
     networks: Option<usize>,
     displays: Option<usize>,
+    machines: Option<usize>,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (tab, label, count) in [
             (Tab::Overview, "Overview", None),
             (Tab::Network, "Network", networks),
             (Tab::Displays, "Displays", displays),
+            (Tab::Machines, "Machines", machines),
         ] {
             let selected = *current == tab;
             let label = count.map_or_else(|| label.into(), |count| format!("{label}  {count}"));
@@ -1028,6 +1293,10 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.show(ctx);
     }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.shutdown();
+    }
 }
 
 #[cfg(test)]
@@ -1041,10 +1310,21 @@ mod tests {
             tab: Tab::Overview,
             demo: false,
             snapshot,
+            live: None,
             updated: Some(Instant::now()),
             pending: None,
+            config: Config {
+                sharing: false,
+                ..Config::default()
+            },
+            config_path: None,
             config_error: None,
+            save_error: None,
             copied: None,
+            role_edit: None,
+            window_title: String::new(),
+            discovery: None,
+            machines: machines::MachinesUi::default(),
         }
     }
 
@@ -1059,7 +1339,7 @@ mod tests {
     fn render_every_tab(app: &mut App) {
         for size in [[420.0, 360.0], [780.0, 640.0]] {
             let ctx = egui::Context::default();
-            for tab in [Tab::Overview, Tab::Network, Tab::Displays] {
+            for tab in [Tab::Overview, Tab::Network, Tab::Displays, Tab::Machines] {
                 app.tab = tab;
                 let first = ctx.run(input(size, vec![]), |ctx| app.show(ctx));
                 assert!(!first.shapes.is_empty());

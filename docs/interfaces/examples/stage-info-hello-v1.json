@@ -1,0 +1,14 @@
+{
+  "type": "hello",
+  "app": "stage-info",
+  "protocol": 1,
+  "id": "3f9a1c0d5e7b2a41",
+  "name": "EXAMPLE-PLAYBACK-1",
+  "role": "PowerPoint Main",
+  "version": "0.8.7",
+  "os": "windows",
+  "port": 47474,
+  "addresses": [
+    "192.0.2.11"
+  ]
+}

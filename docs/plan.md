@@ -3,9 +3,18 @@
 ## Product boundary
 
 Open, read, copy, close. Prioritize Windows, with macOS and Linux backends behind
-the same model. Keep collection read-only and local. No monitoring graphs,
-benchmarks, driver management, network scanning or HWiNFO-style inventory.
-No elevation and no internet service to determine a public IP.
+the same model. Keep collection read-only. No monitoring graphs, benchmarks,
+driver management, network scanning or HWiNFO-style inventory. No elevation and
+no internet service to determine a public IP.
+
+Machine discovery is the one networked feature: copies of Stage Info announce
+themselves and share their own readings on the local network, so the crew can
+see every show computer by its role. It never probes address ranges or other
+software; it only answers other Stage Info copies and checks addresses the user
+typed. It is optional (one switch), has no effect on local readings when any
+part fails, and shows each channel's health. Keep it redundant (mDNS on two
+ports, broadcast, direct TCP), unauthenticated and read-only: no remote control
+or remote changes, ever.
 
 Configuration mutations are deliberately outside the current application. Windows
 exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page)
@@ -95,6 +104,18 @@ Automated gates: workspace fmt, clippy, tests, rustdoc and whole-application
 coverage. Native code copies values into plain records in `platform/classify.rs`;
 recorded Windows adapter and display-path fixtures exercise the translation on
 every host. Mocked data alone cannot validate actual Windows signal timing.
+
+## Machine discovery validation
+
+Two discovery services in one test process exchange identities and full details
+over loopback through a manual address and the TCP details server, on Linux and
+as Windows executables under Wine. An opt-in test (`cargo test -p stage-info --
+--ignored`) found a second instance by mDNS on Linux. Broadcast cannot be
+checked on one host (Linux does not loop a host's own broadcast back to a second
+socket); the beacon encoder, decoder and peer state are tested through a real
+socket instead. Still to test on real networks: two or more Windows machines,
+the firewall prompt, Bonjour/another mDNS responder holding 5353, VLANs and
+Wi-Fi client isolation.
 
 ## Windows overhaul validation
 

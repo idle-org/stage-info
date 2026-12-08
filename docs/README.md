@@ -1,7 +1,8 @@
 # Stage Info
 
 A small, read-only desktop app for event, rental and staging crews: find an IP
-address or check what resolution the computer is sending, without a terminal.
+address, check what resolution the computer is sending, and see every other
+show computer by its role (PowerPoint Main, PC Video 1, Timer…), without a terminal.
 
 <img src="../../crates/stage-info/assets/app-icon.png" width="96" alt="Stage Info application icon">
 
@@ -29,7 +30,12 @@ macOS.
 
 ## The window
 
-The header shows the computer name and when the values were read. **Refresh
+The header leads with the **machine role**: what this computer does in the show,
+such as *PowerPoint Main*, *PC Video 1* or *Timer*. It is shown in large type and
+the window title. Until it is set, an amber **Machine role not set** box asks for
+it; **Set machine role** / **Edit role** opens a field (Enter saves, Esc cancels)
+and the role is saved to `stage-info.json` straight away. Below it are the
+computer name and when the values were read. **Refresh
 now**, F5 and Ctrl+R read everything again on a background thread: the window
 never freezes, previous values stay visible and are marked as refreshing, and a
 reading that takes more than a few seconds says so. **Copy summary**
@@ -63,10 +69,43 @@ HDR state and colour depth when Windows reports them. This describes the
 computer's reported output, not measurement after an external scaler, switcher
 or receiver.
 
+**Machines** lists the other computers running Stage Info on the network, see
+[Finding other machines](#finding-other-machines). Overview also shows them as
+compact tiles.
+
 Each tab keeps its own scroll position. Stage Info remains read-only. It does not
 set IP addresses or display modes: either operation can disconnect a control
 machine or blank a live output. See the [plan](plan.md) for the safety
 requirements of any future setup mode.
+
+## Finding other machines
+
+With **Share this computer and find other machines** on (the default), every
+Stage Info announces its role, computer name and addresses and finds the others
+automatically, with no setup. Each machine card shows the role first, then the
+computer name, IP addresses, a status (Online, Listed but not answering, Not
+responding, Offline) and the channels it was last heard on. **Click** a machine,
+or **right-click** for a menu, to open everything it shares: its full network and
+display readings in a separate window, with Copy IP and Copy summary. Offline
+machines keep their last values, marked as such. **Forget** hides a machine until
+it is heard again.
+
+Discovery is redundant: mDNS/Bonjour on the standard port 5353 and on a backup
+port (47353) for when another program holds 5353, a UDP broadcast beacon on
+ports 47474/47475, and a direct TCP check (port 47474, else 47475). A machine is
+found if any of them gets through. Machines on another subnet or VLAN, or behind
+Wi-Fi client isolation, can be added under **Add a machine by IP address**
+(`192.168.1.20`, or `192.168.1.20:47475` for a specific port); the list is saved.
+
+All of this is optional. Each channel runs separately; the Machines tab shows
+each one as Working, Limited or Not working with the reason (port in use,
+blocked, no network). A failure never delays readings or the rest of the window.
+On Windows, the firewall asks the first time; allow Stage Info on private
+networks, otherwise other machines can only be seen, not reached. Unticking
+sharing stops announcing at once and tells the others it left. Demo data is never
+shared. Details are readable by anyone on the local network: there is no
+authentication, so keep sharing off on untrusted networks. See the
+[protocol](../interfaces/stage-info.md#discovery-protocol-1).
 
 ## Windows behavior
 
@@ -101,9 +140,13 @@ requirements of any future setup mode.
 ## Preferences
 
 Optional `stage-info.json` lives **beside the executable**, not in the current
-working directory. No config is needed to launch. The app never writes settings or
-collected information automatically. Invalid preferences produce a visible error
-and use defaults without changing the file. See the [config and text summary
-contract](../interfaces/stage-info.md) and [example](../interfaces/examples/stage-info-v1.json).
+working directory. No config is needed to launch. It holds the start tab, the
+machine role, whether sharing is on and the manually added machines; the last
+three are saved when changed in the window, and never otherwise. Collected
+information is never written. If the folder is read-only, the change applies
+until Stage Info closes and a notice says so. Invalid preferences produce a
+visible error and use defaults without changing the file. Version 1 files are
+read as is. See the [config, protocol and text summary
+contract](../interfaces/stage-info.md) and [example](../interfaces/examples/stage-info-v2.json).
 
 [Implementation plan and suggested information](plan.md) · [Changelog](changelog.md)

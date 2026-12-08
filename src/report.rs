@@ -3,14 +3,18 @@
 use crate::model::{Display, Network, Snapshot, duplicates_of, speed_label};
 use std::fmt::Write as _;
 
-/// Render the whole snapshot. `demo` adds an unmistakable heading.
-pub fn text(snapshot: &Snapshot, demo: bool) -> String {
+/// Render the whole snapshot with the machine role (empty when not set).
+/// `demo` adds an unmistakable heading.
+pub fn text(snapshot: &Snapshot, role: &str, demo: bool) -> String {
     let mut out = String::new();
     if demo {
         out.push_str("DEMO DATA — example values, not this computer\n");
     }
     let computer = snapshot.computer.as_deref().unwrap_or("unknown computer");
     let _ = writeln!(out, "Stage Info {} — {computer}", env!("CARGO_PKG_VERSION"));
+    if !role.is_empty() {
+        let _ = writeln!(out, "Role: {role}");
+    }
 
     out.push_str("\nNETWORK\n");
     match &snapshot.networks {

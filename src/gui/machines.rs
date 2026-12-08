@@ -1,0 +1,727 @@
+//! Other Stage Info machines: list, health of each discovery channel, manual
+//! addresses and a details window. Everything here is optional; nothing in it
+//! can delay or block the rest of the window.
+use super::{
+    ACCENT, Actions, App, BORDER, CopyRequest, GOOD, MUTED, PANEL, SELECTED, WARNING, ago, banner,
+    collection_heading, detail_grid, display_card, empty_card, network_card, pill, section_heading,
+};
+use crate::{
+    discovery::{Channel, Health, Identity, PeerStatus},
+    model::{self, Snapshot},
+    report,
+};
+use eframe::egui;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub(super) struct MachinesUi {
+    manual_input: String,
+    add_error: Option<String>,
+    pub(super) details_open: Option<String>,
+}
+
+/// One machine as the window shows it, copied out of the shared state.
+#[derive(Clone)]
+struct Row {
+    id: String,
+    identity: Identity,
+    status: PeerStatus,
+    channels: Vec<Channel>,
+    last_seen: Option<Duration>,
+    has_details: bool,
+    details_error: Option<String>,
+}
+
+impl Row {
+    fn title(&self) -> &str {
+        if self.identity.role.is_empty() {
+            &self.identity.name
+        } else {
+            &self.identity.role
+        }
+    }
+
+    fn first_ip(&self) -> Option<String> {
+        self.identity.addresses.first().map(ToString::to_string)
+    }
+}
+
+fn status_color(status: PeerStatus) -> egui::Color32 {
+    match status {
+        PeerStatus::Online => GOOD,
+        PeerStatus::ListedOnly => ACCENT,
+        PeerStatus::NotResponding => WARNING,
+        PeerStatus::Offline => MUTED,
+    }
+}
+
+fn demo_rows() -> Vec<Row> {
+    let make = |id: &str, name: &str, role: &str, ip: &str, status, seen: u64| Row {
+        id: id.into(),
+        identity: Identity {
+            id: id.into(),
+            name: name.into(),
+            role: role.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            os: "windows".into(),
+            port: 47474,
+            addresses: vec![ip.parse().expect("demo address")],
+        },
+        status,
+        channels: if status == PeerStatus::Online {
+            vec![Channel::Mdns, Channel::Broadcast, Channel::Direct]
+        } else {
+            vec![]
+        },
+        last_seen: Some(Duration::from_secs(seen)),
+        has_details: true,
+        details_error: (status != PeerStatus::Online)
+            .then(|| "no answer (offline, or blocked by a firewall)".into()),
+    };
+    vec![
+        make(
+            "demo1",
+            "EXAMPLE-PLAYBACK-1",
+            "PowerPoint Main",
+            "192.0.2.11",
+            PeerStatus::Online,
+            1,
+        ),
+        make(
+            "demo2",
+            "EXAMPLE-PLAYBACK-2",
+            "PowerPoint Backup",
+            "192.0.2.12",
+            PeerStatus::Online,
+            2,
+        ),
+        make(
+            "demo3",
+            "EXAMPLE-VIDEO-1",
+            "PC Video 1",
+            "192.0.2.21",
+            PeerStatus::NotResponding,
+            14,
+        ),
+        make(
+            "demo4",
+            "EXAMPLE-SPARE",
+            "",
+            "192.0.2.99",
+            PeerStatus::Offline,
+            400,
+        ),
+    ]
+}
+
+impl App {
+    fn rows(&self) -> Vec<Row> {
+        if self.demo {
+            return demo_rows();
+        }
+        let Some(discovery) = &self.discovery else {
+            return Vec::new();
+        };
+        let state = discovery.state();
+        let now = Instant::now();
+        state
+            .sorted_peers(now)
+            .into_iter()
+            .map(|peer| Row {
+                id: peer.identity.id.clone(),
+                identity: peer.identity.clone(),
+                status: peer.status(now),
+                channels: peer.recent_channels(now),
+                last_seen: peer.last_seen().map(|at| now.saturating_duration_since(at)),
+                has_details: peer.details.is_some(),
+                details_error: peer.details_error.clone(),
+            })
+            .collect()
+    }
+
+    /// Reachable machines, for the tab label; `None` while sharing is off.
+    pub(super) fn machines_online(&self) -> Option<usize> {
+        (self.demo || self.discovery.is_some()).then(|| {
+            self.rows()
+                .iter()
+                .filter(|r| matches!(r.status, PeerStatus::Online | PeerStatus::ListedOnly))
+                .count()
+        })
+    }
+
+    /// Compact list on the Overview: who is on the show network, at a glance.
+    pub(super) fn machines_strip(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
+        if !self.demo && self.discovery.is_none() {
+            return;
+        }
+        let rows = self.rows();
+        ui.add_space(18.0);
+        let online = rows
+            .iter()
+            .filter(|r| matches!(r.status, PeerStatus::Online | PeerStatus::ListedOnly))
+            .count();
+        collection_heading(ui, "OTHER MACHINES", Some(online));
+        if rows.is_empty() {
+            ui.label(egui::RichText::new("No other Stage Info machines found yet.").color(MUTED));
+        }
+        ui.horizontal_wrapped(|ui| {
+            for row in &rows {
+                let color = status_color(row.status);
+                let response = egui::Frame::new()
+                    .fill(color.gamma_multiply(0.10))
+                    .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.7)))
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(row.title()).size(16.0).strong());
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {}",
+                                    row.status.label(),
+                                    row.first_ip().unwrap_or_default()
+                                ))
+                                .size(11.0)
+                                .color(color),
+                            );
+                        });
+                    })
+                    .response
+                    .interact(egui::Sense::click())
+                    .on_hover_text("Click for everything this machine shares");
+                if response.clicked() {
+                    actions.open_details = Some(row.id.clone());
+                }
+                peer_menu(&response, row, actions);
+            }
+        });
+        if ui
+            .add(
+                egui::Button::new(egui::RichText::new("Open the Machines tab").color(MUTED))
+                    .frame(false),
+            )
+            .clicked()
+        {
+            actions.tab = Some(crate::config::Tab::Machines);
+        }
+    }
+
+    pub(super) fn machines_tab(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
+        let rows = self.rows();
+        let online = rows
+            .iter()
+            .filter(|r| matches!(r.status, PeerStatus::Online | PeerStatus::ListedOnly))
+            .count();
+        section_heading(
+            ui,
+            "MACHINES",
+            &format!("Other Stage Info computers · {online} online"),
+            "Found automatically on this network. Click or right-click a machine to see everything it shares.",
+        );
+        self.sharing_card(ui);
+        if let Some(discovery) = &self.discovery {
+            let incompatible: Vec<String> = discovery
+                .state()
+                .incompatible
+                .iter()
+                .map(|(ip, (name, protocol))| format!("{name} ({ip}, protocol {protocol})"))
+                .collect();
+            if !incompatible.is_empty() {
+                banner(
+                    ui,
+                    WARNING,
+                    "DIFFERENT STAGE INFO VERSION",
+                    &format!(
+                        "These machines run a Stage Info version that cannot exchange information with this one: {}. Use the same version everywhere.",
+                        incompatible.join(", ")
+                    ),
+                );
+            }
+        }
+        ui.add_space(6.0);
+        if rows.is_empty() && (self.discovery.is_some() || self.demo) {
+            empty_card(
+                ui,
+                "No other machines found yet",
+                "Other computers appear here when they run Stage Info with sharing on, on the same network. \
+                 Machines on another subnet or VLAN, or behind Wi-Fi client isolation, can still be added by IP address below. \
+                 On Windows, allow Stage Info through the firewall when asked.",
+            );
+        }
+        for row in &rows {
+            peer_card(ui, row, actions);
+        }
+        if self.discovery.is_some() || self.demo {
+            self.manual_section(ui, actions);
+        }
+    }
+
+    fn sharing_card(&mut self, ui: &mut egui::Ui) {
+        let mut sharing = self.config.sharing;
+        let mut toggled = false;
+        super::card(ui, |ui| {
+            toggled = ui
+                .checkbox(
+                    &mut sharing,
+                    egui::RichText::new("Share this computer and find other machines").strong(),
+                )
+                .on_hover_text(
+                    "Announces this computer's role, name and readings on the local network",
+                )
+                .changed();
+            if !sharing {
+                ui.label(
+                    egui::RichText::new(
+                        "Sharing is off. This computer is not announced and others are not looked for. Everything else in Stage Info works normally.",
+                    )
+                    .color(MUTED),
+                );
+                return;
+            }
+            let Some(discovery) = &self.discovery else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Starting after the first reading…");
+                });
+                return;
+            };
+            let health: Vec<(Channel, Health)> = discovery
+                .state()
+                .health
+                .iter()
+                .map(|(c, h)| (*c, h.clone()))
+                .collect();
+            ui.add_space(4.0);
+            egui::Grid::new("discovery-health")
+                .num_columns(3)
+                .spacing([14.0, 6.0])
+                .show(ui, |ui| {
+                    for (channel, health) in health {
+                        let (word, color, detail) = match health {
+                            Health::Starting => ("Starting", MUTED, String::new()),
+                            Health::Working(d) => ("Working", GOOD, d),
+                            Health::Degraded(d) => ("Limited", WARNING, d),
+                            Health::Failed(d) => ("Not working", WARNING, d),
+                        };
+                        ui.label(egui::RichText::new(channel.label()).size(13.0));
+                        ui.label(egui::RichText::new(word).size(13.0).strong().color(color));
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(detail).size(12.0).color(MUTED))
+                                .wrap(),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.label(
+                egui::RichText::new(
+                    "Machines stay visible through any channel that works; one failing channel does not affect the others or the rest of Stage Info.",
+                )
+                .size(12.0)
+                .color(MUTED),
+            );
+        });
+        ui.add_space(8.0);
+        if toggled {
+            self.set_sharing(sharing);
+        }
+    }
+
+    fn manual_section(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
+        ui.add_space(8.0);
+        collection_heading(ui, "ADD A MACHINE BY IP ADDRESS", None);
+        ui.label(
+            egui::RichText::new(
+                "For machines on another subnet or when automatic discovery is blocked. They are checked directly every few seconds.",
+            )
+            .size(12.0)
+            .color(MUTED),
+        );
+        let mut add = false;
+        ui.horizontal_wrapped(|ui| {
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut self.machines.manual_input)
+                    .hint_text("192.168.1.20")
+                    .desired_width(220.0),
+            );
+            add = (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                | ui.add_enabled(!self.demo, egui::Button::new("Add"))
+                    .clicked();
+        });
+        if add && !self.demo {
+            self.add_manual();
+        }
+        if let Some(error) = &self.machines.add_error {
+            ui.label(egui::RichText::new(error).color(WARNING));
+        }
+        let Some(discovery) = &self.discovery else {
+            return;
+        };
+        let manual: Vec<(String, Option<String>, Option<String>, bool)> = discovery
+            .state()
+            .manual
+            .iter()
+            .map(|m| {
+                (
+                    m.text.clone(),
+                    m.peer_id.clone(),
+                    m.last_error.clone(),
+                    m.last_ok
+                        .is_some_and(|at| at.elapsed() <= crate::discovery::ONLINE_WITHIN),
+                )
+            })
+            .collect();
+        for (text, _, error, ok) in manual {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(&text).strong());
+                if ok {
+                    ui.label(egui::RichText::new("answering").color(GOOD));
+                } else {
+                    let reason = error.unwrap_or_else(|| "checking…".into());
+                    ui.label(egui::RichText::new(reason).color(WARNING));
+                }
+                if ui.small_button("Remove").clicked() {
+                    actions.remove_manual = Some(text.clone());
+                }
+            });
+        }
+    }
+
+    fn add_manual(&mut self) {
+        let Some(discovery) = &self.discovery else {
+            return;
+        };
+        match discovery.add_manual(&self.machines.manual_input) {
+            Ok(normalised) => {
+                self.machines.add_error = None;
+                self.machines.manual_input.clear();
+                self.config.manual_peers.push(normalised);
+                self.save_config();
+            }
+            Err(error) => self.machines.add_error = Some(error),
+        }
+    }
+
+    pub(super) fn apply_machine_actions(&mut self, actions: &mut Actions) {
+        if let Some(id) = actions.open_details.take() {
+            if let Some(discovery) = &self.discovery {
+                discovery.set_viewing(Some(&id));
+            }
+            self.machines.details_open = Some(id);
+        }
+        if let Some(id) = actions.forget.take() {
+            if let Some(discovery) = &self.discovery {
+                discovery.forget(&id);
+            }
+            if self.machines.details_open.as_deref() == Some(id.as_str()) {
+                self.machines.details_open = None;
+            }
+        }
+        if let Some(text) = actions.remove_manual.take() {
+            if let Some(discovery) = &self.discovery {
+                discovery.remove_manual(&text);
+            }
+            self.config.manual_peers.retain(|m| *m != text);
+            self.save_config();
+        }
+    }
+
+    fn peer_details(&self, id: &str) -> Option<(Row, Option<Snapshot>, Option<Duration>)> {
+        let row = self.rows().into_iter().find(|r| r.id == id)?;
+        if self.demo {
+            return Some((row, Some(model::demo()), Some(Duration::from_secs(1))));
+        }
+        let discovery = self.discovery.as_ref()?;
+        let state = discovery.state();
+        let peer = state.peers.get(id)?;
+        Some((
+            row,
+            peer.details.clone(),
+            peer.details_at.map(|at| at.elapsed()),
+        ))
+    }
+
+    /// Everything another machine shares, in a window over the main view.
+    pub(super) fn details_window(&mut self, ctx: &egui::Context, actions: &mut Actions) {
+        let Some(id) = self.machines.details_open.clone() else {
+            return;
+        };
+        let data = self.peer_details(&id);
+        let title = data.as_ref().map_or_else(
+            || "Machine".to_string(),
+            |(row, _, _)| row.title().to_string(),
+        );
+        let mut open = true;
+        egui::Window::new(egui::RichText::new(title).strong())
+            .id(egui::Id::new(("peer-details", &id)))
+            .open(&mut open)
+            .default_size([680.0, 560.0])
+            .vscroll(true)
+            .show(ctx, |ui| {
+                let Some((row, snapshot, age)) = data else {
+                    ui.label("This machine is no longer listed.");
+                    return;
+                };
+                details_body(ui, &row, snapshot.as_ref(), age, actions);
+            });
+        if !open {
+            self.machines.details_open = None;
+            if let Some(discovery) = &self.discovery {
+                discovery.set_viewing(None);
+            }
+        }
+    }
+}
+
+fn peer_menu(response: &egui::Response, row: &Row, actions: &mut Actions) {
+    response.context_menu(|ui| {
+        if ui.button("Show all information").clicked() {
+            actions.open_details = Some(row.id.clone());
+            ui.close_menu();
+        }
+        if let Some(ip) = row.first_ip()
+            && ui.button(format!("Copy IP {ip}")).clicked()
+        {
+            actions.copy = Some(CopyRequest {
+                value: ip,
+                description: format!("{} IP address", row.title()),
+            });
+            ui.close_menu();
+        }
+        if ui.button("Copy role and computer name").clicked() {
+            actions.copy = Some(CopyRequest {
+                value: format!("{} — {}", row.title(), row.identity.name),
+                description: "Role and computer name".into(),
+            });
+            ui.close_menu();
+        }
+        ui.separator();
+        if ui.button("Forget until seen again").clicked() {
+            actions.forget = Some(row.id.clone());
+            ui.close_menu();
+        }
+    });
+}
+
+fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
+    let color = status_color(row.status);
+    let dim = matches!(row.status, PeerStatus::Offline);
+    let response = egui::Frame::new()
+        .fill(if dim { PANEL.gamma_multiply(0.6) } else { PANEL })
+        .stroke(egui::Stroke::new(
+            if row.status == PeerStatus::Online { 1.5_f32 } else { 1.0_f32 },
+            if row.status == PeerStatus::Online { color.gamma_multiply(0.7) } else { BORDER },
+        ))
+        .corner_radius(10)
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                if row.identity.role.is_empty() {
+                    ui.label(egui::RichText::new("No role set").size(20.0).italics().color(MUTED));
+                } else {
+                    ui.label(
+                        egui::RichText::new(&row.identity.role)
+                            .size(24.0)
+                            .strong()
+                            .color(if dim { MUTED } else { egui::Color32::WHITE }),
+                    );
+                }
+                pill(ui, color, row.status.label());
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("COMPUTER").size(10.0).strong().color(MUTED));
+                ui.label(egui::RichText::new(&row.identity.name).strong());
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Stage Info {} · {}",
+                        row.identity.version, row.identity.os
+                    ))
+                    .size(12.0)
+                    .color(MUTED),
+                );
+            });
+            let ips: Vec<String> = row
+                .identity
+                .addresses
+                .iter()
+                .take(3)
+                .map(ToString::to_string)
+                .collect();
+            if !ips.is_empty() {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(ips.join("   ")).size(17.0).strong())
+                        .selectable(true),
+                );
+            }
+            let seen = match row.status {
+                PeerStatus::Online | PeerStatus::ListedOnly => {
+                    let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
+                    format!("Seen via {}", via.join(" · "))
+                }
+                _ => format!(
+                    "Last seen {}",
+                    row.last_seen.map_or_else(|| "never".into(), ago)
+                ),
+            };
+            ui.label(egui::RichText::new(seen).size(12.0).color(if dim { WARNING } else { MUTED }));
+            if row.status == PeerStatus::ListedOnly {
+                ui.label(
+                    egui::RichText::new(
+                        "Announced by mDNS, but direct checks do not get through: a firewall may block Stage Info on that machine.",
+                    )
+                    .size(12.0)
+                    .color(WARNING),
+                );
+            } else if row.status != PeerStatus::Online
+                && let Some(error) = &row.details_error
+            {
+                ui.label(egui::RichText::new(error).size(12.0).color(MUTED));
+            } else if !row.has_details {
+                ui.label(
+                    egui::RichText::new("Full details not received yet (checked directly every few seconds).")
+                        .size(12.0)
+                        .color(MUTED),
+                );
+            }
+            ui.horizontal(|ui| ui.button("Details").clicked()).inner
+        });
+    if response.inner {
+        actions.open_details = Some(row.id.clone());
+    }
+    let response = response.response.interact(egui::Sense::click());
+    peer_menu(&response, row, actions);
+    ui.add_space(8.0);
+}
+
+fn details_body(
+    ui: &mut egui::Ui,
+    row: &Row,
+    snapshot: Option<&Snapshot>,
+    age: Option<Duration>,
+    actions: &mut Actions,
+) {
+    ui.label(
+        egui::RichText::new("MACHINE ROLE")
+            .size(11.0)
+            .strong()
+            .color(ACCENT),
+    );
+    if row.identity.role.is_empty() {
+        ui.label(
+            egui::RichText::new("No role set")
+                .size(22.0)
+                .italics()
+                .color(MUTED),
+        );
+    } else {
+        ui.add(
+            egui::Label::new(egui::RichText::new(&row.identity.role).size(28.0).strong())
+                .selectable(true),
+        );
+    }
+    pill(ui, status_color(row.status), row.status.label());
+    let addresses: Vec<String> = row
+        .identity
+        .addresses
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
+    let rows = vec![
+        ("Computer", row.identity.name.clone()),
+        ("Addresses", addresses.join(", ")),
+        (
+            "Stage Info",
+            format!("{} on {}", row.identity.version, row.identity.os),
+        ),
+        (
+            "Reached via",
+            if via.is_empty() {
+                "nothing recently".into()
+            } else {
+                via.join(", ")
+            },
+        ),
+        (
+            "Last seen",
+            row.last_seen.map_or_else(|| "never".into(), ago),
+        ),
+        ("Details read", age.map_or_else(|| "not yet".into(), ago)),
+    ];
+    detail_grid(ui, &format!("peer-ident-{}", row.id), &rows);
+    let Some(snapshot) = snapshot else {
+        let message = row
+            .details_error
+            .clone()
+            .unwrap_or_else(|| "Waiting for this machine to answer a direct check…".into());
+        ui.label(egui::RichText::new(message).color(WARNING));
+        return;
+    };
+    if row.status != PeerStatus::Online {
+        ui.label(
+            egui::RichText::new(
+                "These are the last values received; the machine is not answering now.",
+            )
+            .color(WARNING),
+        );
+    }
+    if ui
+        .add(egui::Button::new("Copy this machine's summary").fill(SELECTED))
+        .clicked()
+    {
+        actions.copy = Some(CopyRequest {
+            value: report::text(snapshot, &row.identity.role, false),
+            description: format!("{} summary", row.title()),
+        });
+    }
+    ui.add_space(6.0);
+    collection_heading(ui, "NETWORK", snapshot.networks.as_ref().ok().map(Vec::len));
+    match &snapshot.networks {
+        Ok(networks) => {
+            for network in networks {
+                network_card(ui, network, true, actions);
+            }
+        }
+        Err(error) => {
+            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
+        }
+    }
+    collection_heading(
+        ui,
+        "DISPLAYS",
+        snapshot.displays.as_ref().ok().map(Vec::len),
+    );
+    match &snapshot.displays {
+        Ok(displays) => {
+            for display in displays {
+                display_card(ui, displays, display, true, actions);
+                ui.add_space(8.0);
+            }
+        }
+        Err(error) => {
+            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_rows_cover_every_status_and_titles_fall_back_to_the_name() {
+        let rows = demo_rows();
+        for status in [
+            PeerStatus::Online,
+            PeerStatus::NotResponding,
+            PeerStatus::Offline,
+        ] {
+            assert!(rows.iter().any(|r| r.status == status));
+        }
+        let unnamed = rows.iter().find(|r| r.identity.role.is_empty()).unwrap();
+        assert_eq!(unnamed.title(), "EXAMPLE-SPARE");
+        assert_eq!(rows[0].title(), "PowerPoint Main");
+        assert_eq!(rows[0].first_ip().as_deref(), Some("192.0.2.11"));
+        assert!(rows.iter().all(|r| r.has_details));
+    }
+}

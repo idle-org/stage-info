@@ -15,6 +15,15 @@ window. On Windows, if the window cannot open (virtual machine, remote desktop
 or missing graphics driver), Stage Info retries with Direct3D 12 automatically;
 "stage-info --renderer wgpu" forces it.
 
+Set the machine role at the top of the window (for example "PowerPoint Main",
+"PC Video 1" or "Timer") so the crew can tell computers apart. The Machines tab
+lists every other computer running Stage Info on the network by its role;
+click or right-click one to see everything it shares. On Windows, allow Stage
+Info through the firewall when asked. Untick "Share this computer" to stop
+sharing; everything else keeps working. Machines on another subnet can be
+added by IP address.
+
 Stage Info is read-only and does not change network or display settings.
 No installation, administrator access, Python, or external command is required.
-Optional stage-info.json preferences belong beside the executable.
+Optional stage-info.json preferences belong beside the executable; the role,
+sharing switch and added machines are saved there when changed.

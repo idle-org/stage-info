@@ -1,6 +1,15 @@
-//! Optional, executable-relative JSON preferences. No automatic writes.
+//! Optional, executable-relative JSON preferences.
+//!
+//! The file is read at startup and written only when the user explicitly saves
+//! something (the machine role, network sharing, or a manually added machine).
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
+
+pub const CURRENT_VERSION: u32 = 2;
+/// Longest machine role, in characters.
+pub const ROLE_MAX_CHARS: usize = 48;
+/// Most manually added machines kept in the file.
+pub const MANUAL_PEERS_MAX: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -9,34 +18,101 @@ pub enum Tab {
     Overview,
     Network,
     Displays,
+    Machines,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
     #[serde(default)]
     pub start_tab: Tab,
+    /// What this machine does in the show, e.g. "PowerPoint Main".
+    #[serde(default)]
+    pub role: String,
+    /// Announce this machine and look for others on the local network.
+    #[serde(default = "default_true")]
+    pub sharing: bool,
+    /// Addresses (`ip` or `ip:port`) checked directly in addition to discovery.
+    #[serde(default)]
+    pub manual_peers: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfigV1 {
+    #[allow(dead_code)]
+    version: u32,
+    #[serde(default)]
+    start_tab: Tab,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: CURRENT_VERSION,
             start_tab: Tab::Overview,
+            role: String::new(),
+            sharing: true,
+            manual_peers: Vec::new(),
         }
     }
+}
+
+/// Trim and bound a role; control characters are removed.
+pub fn clean_role(role: &str) -> String {
+    role.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(ROLE_MAX_CHARS)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         // Check the version before interpreting any version-specific fields.
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        match value.get("version").and_then(serde_json::Value::as_u64) {
-            Some(1) => serde_json::from_value(value).map_err(|e| e.to_string()),
-            Some(version) => Err(format!("Unsupported config version {version}; expected 1")),
-            None => Err("Config needs an integer version field".into()),
+        let mut config = match value.get("version").and_then(serde_json::Value::as_u64) {
+            Some(1) => {
+                // v1 → v2 migration: keep the start tab, new fields take defaults.
+                let v1: ConfigV1 = serde_json::from_value(value).map_err(|e| e.to_string())?;
+                if v1.start_tab == Tab::Machines {
+                    return Err("start_tab \"machines\" needs config version 2".into());
+                }
+                Self {
+                    start_tab: v1.start_tab,
+                    ..Self::default()
+                }
+            }
+            Some(2) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
+            Some(version) => {
+                return Err(format!(
+                    "Unsupported config version {version}; expected 1 or {CURRENT_VERSION}"
+                ));
+            }
+            None => return Err("Config needs an integer version field".into()),
+        };
+        if config.role.chars().count() > ROLE_MAX_CHARS {
+            return Err(format!("role is longer than {ROLE_MAX_CHARS} characters"));
         }
+        if config.manual_peers.len() > MANUAL_PEERS_MAX {
+            return Err(format!("more than {MANUAL_PEERS_MAX} manual_peers"));
+        }
+        for peer in &config.manual_peers {
+            crate::discovery::parse_manual_address(peer)
+                .map_err(|e| format!("manual_peers entry {peer:?}: {e}"))?;
+        }
+        config.role = clean_role(&config.role);
+        config.version = CURRENT_VERSION;
+        Ok(config)
     }
 
     /// Missing implicit config uses defaults; an explicitly selected file must exist.
@@ -46,5 +122,20 @@ impl Config {
             Err(e) if !explicit && e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("Cannot read {}: {e}", path.display())),
         }
+    }
+
+    /// Write the whole file as version 2: a temporary file is renamed over the
+    /// old one so a failed write never leaves half a file behind.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let mut config = self.clone();
+        config.version = CURRENT_VERSION;
+        let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())? + "\n";
+        let temporary = path.with_extension("json.tmp");
+        fs::write(&temporary, text)
+            .and_then(|()| fs::rename(&temporary, path))
+            .map_err(|e| {
+                let _ = fs::remove_file(&temporary);
+                format!("Cannot save {}: {e}", path.display())
+            })
     }
 }

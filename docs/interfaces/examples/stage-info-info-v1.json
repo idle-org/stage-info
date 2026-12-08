@@ -1,0 +1,195 @@
+{
+  "addresses": [
+    "192.0.2.11"
+  ],
+  "app": "stage-info",
+  "id": "3f9a1c0d5e7b2a41",
+  "name": "EXAMPLE-PLAYBACK-1",
+  "os": "windows",
+  "port": 47474,
+  "protocol": 1,
+  "role": "PowerPoint Main",
+  "snapshot": {
+    "computer": "EXAMPLE-PLAYBACK-1",
+    "displays": {
+      "Ok": [
+        {
+          "bits_per_channel": 8,
+          "connector": "HDMI",
+          "desktop": [
+            1920,
+            1080
+          ],
+          "gpu_scaling": "Stretched",
+          "hdr": false,
+          "kind": "external",
+          "name": "Display 1 — example projector",
+          "os_scale_percent": 100,
+          "position": [
+            1920,
+            0
+          ],
+          "primary": false,
+          "refresh_rate": {
+            "denominator": 1001,
+            "numerator": 60000
+          },
+          "rotation": "none",
+          "scan_format": "progressive",
+          "signal": [
+            3840,
+            2160
+          ],
+          "source": "DISPLAY2"
+        },
+        {
+          "bits_per_channel": 8,
+          "connector": "DisplayPort",
+          "desktop": [
+            1920,
+            1080
+          ],
+          "gpu_scaling": null,
+          "hdr": false,
+          "kind": "external",
+          "name": "Display 2 — example confidence monitor",
+          "os_scale_percent": 125,
+          "position": [
+            0,
+            0
+          ],
+          "primary": true,
+          "refresh_rate": {
+            "denominator": 1,
+            "numerator": 50
+          },
+          "rotation": "none",
+          "scan_format": "progressive",
+          "signal": [
+            1920,
+            1080
+          ],
+          "source": "DISPLAY1"
+        },
+        {
+          "bits_per_channel": null,
+          "connector": "HDMI",
+          "desktop": [
+            1920,
+            1080
+          ],
+          "gpu_scaling": null,
+          "hdr": null,
+          "kind": "external",
+          "name": "Display 3 — example duplicate of the confidence monitor",
+          "os_scale_percent": null,
+          "position": [
+            0,
+            0
+          ],
+          "primary": true,
+          "refresh_rate": null,
+          "rotation": null,
+          "scan_format": null,
+          "signal": null,
+          "source": "DISPLAY1"
+        }
+      ]
+    },
+    "networks": {
+      "Ok": [
+        {
+          "addresses": [
+            {
+              "conflict": false,
+              "ip": "192.0.2.10",
+              "origin": "manual",
+              "prefix": 24
+            },
+            {
+              "conflict": false,
+              "ip": "198.51.100.42",
+              "origin": "manual",
+              "prefix": 24
+            },
+            {
+              "conflict": false,
+              "ip": "2001:db8:0:1::10",
+              "origin": "router_advertisement",
+              "prefix": 64
+            }
+          ],
+          "description": "Example 1 GbE adapter",
+          "dhcp": false,
+          "dns": [
+            "192.0.2.53"
+          ],
+          "gateways": [
+            "192.0.2.1"
+          ],
+          "kind": "ethernet",
+          "mac": "00:00:5E:00:53:01",
+          "name": "Ethernet — example show network",
+          "speed_bps": 1000000000,
+          "state": "up"
+        },
+        {
+          "addresses": [
+            {
+              "conflict": false,
+              "ip": "203.0.113.27",
+              "origin": "dhcp",
+              "prefix": 24
+            }
+          ],
+          "description": "Example wireless adapter",
+          "dhcp": true,
+          "dns": [
+            "203.0.113.1"
+          ],
+          "gateways": [
+            "203.0.113.1"
+          ],
+          "kind": "wi_fi",
+          "mac": "00:00:5E:00:53:02",
+          "name": "Wi-Fi — example venue network",
+          "speed_bps": 866700000,
+          "state": "up"
+        },
+        {
+          "addresses": [
+            {
+              "conflict": false,
+              "ip": "169.254.20.7",
+              "origin": "link_local",
+              "prefix": 16
+            }
+          ],
+          "description": null,
+          "dhcp": true,
+          "dns": [],
+          "gateways": [],
+          "kind": "ethernet",
+          "mac": "00:00:5E:00:53:03",
+          "name": "USB Ethernet — example adapter without DHCP answer",
+          "speed_bps": 100000000,
+          "state": "up"
+        },
+        {
+          "addresses": [],
+          "description": null,
+          "dhcp": null,
+          "dns": [],
+          "gateways": [],
+          "kind": "ethernet",
+          "mac": null,
+          "name": "Ethernet 3 — example unplugged adapter",
+          "speed_bps": null,
+          "state": "down"
+        }
+      ]
+    },
+    "notes": []
+  },
+  "version": "0.8.7"
+}

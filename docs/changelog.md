@@ -2,7 +2,26 @@
 
 ## Unreleased
 
-- No changes yet.
+- Added machine roles and automatic discovery of other Stage Info computers. The
+  user-entered **machine role** (e.g. PowerPoint Main, PC Video 1, Timer) leads
+  the header and window title, with an unmissable prompt until it is set. The new
+  **Machines** tab and Overview tiles list every other copy by role, computer
+  name, IPs and status; click or right-click opens everything it shares (full
+  network and display readings), with Copy IP/summary and Forget.
+- Discovery is redundant and optional: mDNS on 5353 and a backup port 47353, a
+  UDP broadcast beacon (47474/47475), direct TCP details checks, and machines
+  added by IP. Each channel runs on its own panic-isolated thread with visible
+  health; failures never affect local readings. One switch turns sharing off.
+- Preferences move to version 2 (`role`, `sharing`, `manual_peers`, `machines`
+  start tab), saved atomically on explicit changes; v1 files migrate on read, and
+  a file that failed to load is never overwritten. Discovery protocol 1, the
+  config and Copy summary's new `Role:` line are documented in
+  `docs/interfaces/stage-info.md` with tested examples.
+- Tested: Linux and Windows (Wine) suites including a live two-instance exchange
+  over loopback; opt-in mDNS test between two instances on Linux. Not yet tested
+  between real machines, on Windows with its firewall prompt, or with another
+  mDNS responder on 5353. Discovery is unauthenticated: anyone on the local
+  network can read shared details.
 
 ## v0.8.7 — 2026-12-08
 

@@ -1,5 +1,5 @@
 use stage_info::{
-    config::{Config, Tab},
+    config::{Config, Tab, clean_role},
     model::{
         AdapterKind, Address, AddressOrigin, Display, LinkState, Network, Pixels, RefreshRate,
         Rotation, ScanFormat, Snapshot, demo, mac_label, speed_label,
@@ -112,10 +112,10 @@ fn missing_signal_is_not_inferred_from_desktop() {
 
 #[test]
 fn text_summary_lists_every_section_and_labels_demo() {
-    let text = report::text(&demo(), true);
+    let text = report::text(&demo(), "PowerPoint Main", true);
     assert!(text.starts_with("DEMO DATA"));
     for expected in [
-        "EXAMPLE-PLAYBACK-1",
+        "EXAMPLE-PLAYBACK-1\nRole: PowerPoint Main\n",
         "NETWORK",
         "192.0.2.10  255.255.255.0 /24  (Manual)",
         "2001:db8:0:1::10  /64  (Router advertisement)",
@@ -141,7 +141,8 @@ fn text_summary_lists_every_section_and_labels_demo() {
         displays: Ok(vec![]),
         notes: vec!["a note".into()],
     };
-    let text = report::text(&failed, false);
+    let text = report::text(&failed, "", false);
+    assert!(!text.contains("Role:"));
     assert!(!text.contains("DEMO DATA"));
     assert!(text.contains("unknown computer"));
     assert!(text.contains("Unavailable: adapters unavailable"));
@@ -151,7 +152,7 @@ fn text_summary_lists_every_section_and_labels_demo() {
         displays: Err("no session".into()),
         ..Snapshot::default()
     };
-    let text = report::text(&empty, false);
+    let text = report::text(&empty, "", false);
     assert!(text.contains("No network adapters found") && text.contains("Unavailable: no session"));
 }
 
@@ -165,7 +166,7 @@ fn live_collection_reports_each_section_independently() {
     if let Err(error) = &snapshot.displays {
         assert!(!error.is_empty());
     }
-    assert!(!report::text(&snapshot, false).is_empty());
+    assert!(!report::text(&snapshot, "", false).is_empty());
 }
 
 #[test]
@@ -189,28 +190,54 @@ fn signal_timing_preserves_fractional_rates_and_scan_format() {
 
 #[test]
 fn versioned_config_contract() {
+    // v1 files migrate: the start tab is kept, new fields take their defaults.
     let example = include_str!("../../../docs/interfaces/examples/stage-info-v1.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.start_tab, Tab::Overview);
+    assert_eq!(config.version, 2);
+    assert_eq!(config.role, "");
+    assert!(config.sharing);
+    assert!(config.manual_peers.is_empty());
+
+    let example = include_str!("../../../docs/interfaces/examples/stage-info-v2.json");
+    let config = Config::parse(example).unwrap();
+    assert_eq!(config.role, "PowerPoint Main");
+    assert_eq!(config.manual_peers, ["192.0.2.21", "198.51.100.7:47475"]);
     assert_eq!(
-        Config::parse(&serde_json::to_string(&config).unwrap())
-            .unwrap()
-            .start_tab,
-        config.start_tab
+        Config::parse(&serde_json::to_string(&config).unwrap()).unwrap(),
+        config
     );
     assert!(
-        Config::parse(r#"{"version":2,"new_field":true}"#)
+        Config::parse(r#"{"version":3,"new_field":true}"#)
             .unwrap_err()
-            .contains("Unsupported config version 2")
+            .contains("Unsupported config version 3")
+    );
+    assert_eq!(
+        Config::parse(r#"{"version":2,"role":"  Timer \t"}"#)
+            .unwrap()
+            .role,
+        "Timer"
+    );
+    assert!(
+        !Config::parse(r#"{"version":2,"sharing":false}"#)
+            .unwrap()
+            .sharing
     );
     for invalid in [
         "{}",
         r#"{"version":1,"start_tab":"bad"}"#,
         r#"{"version":1,"typo":true}"#,
+        r#"{"version":1,"role":"Timer"}"#,
+        r#"{"version":1,"start_tab":"machines"}"#,
+        r#"{"version":2,"typo":true}"#,
+        r#"{"version":2,"manual_peers":["not an ip"]}"#,
+        r#"{"version":2,"sharing":"yes"}"#,
         "{",
     ] {
-        assert!(Config::parse(invalid).is_err());
+        assert!(Config::parse(invalid).is_err(), "{invalid}");
     }
+    let long_role = format!(r#"{{"version":2,"role":"{}"}}"#, "R".repeat(49));
+    assert!(Config::parse(&long_role).is_err());
     assert_eq!(
         Config::parse(r#"{"version":1}"#).unwrap().start_tab,
         Tab::Overview
@@ -222,17 +249,121 @@ fn versioned_config_contract() {
     assert!(Config::load(&missing, true).is_err());
 }
 
+#[test]
+fn explicit_saves_write_version_2_and_replace_atomically() {
+    let dir = std::env::temp_dir().join(format!("stage-info-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stage-info.json");
+    std::fs::write(&path, r#"{"version":1,"start_tab":"displays"}"#).unwrap();
+    let mut config = Config::load(&path, true).unwrap();
+    config.role = "PC Video 1".into();
+    config.manual_peers.push("10.0.0.9".into());
+    config.save(&path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("\"version\": 2") && saved.contains("PC Video 1"));
+    let reloaded = Config::load(&path, true).unwrap();
+    assert_eq!(reloaded.start_tab, Tab::Displays);
+    assert_eq!(reloaded, config);
+    assert!(!dir.join("stage-info.json.tmp").exists());
+    let unwritable = dir.join("missing-folder").join("stage-info.json");
+    assert!(
+        config
+            .save(&unwritable)
+            .unwrap_err()
+            .contains("Cannot save")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn clean_role_trims_bounds_and_strips_control_characters() {
+    assert_eq!(clean_role("  Timer\n"), "Timer");
+    assert_eq!(clean_role("Video\u{7} 1"), "Video 1");
+    assert_eq!(clean_role(&"x".repeat(100)).chars().count(), 48);
+    assert_eq!(clean_role("   "), "");
+}
+
+/// Two discovery services in one process, on private ports, find each other
+/// through a manually added address and exchange full details over TCP.
+#[test]
+fn discovery_peers_exchange_details_over_loopback() {
+    use stage_info::discovery::{Channel, Discovery, Identity, PeerStatus, Ports};
+    use std::time::{Duration, Instant};
+    let free_port = || {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let ports = |details: u16| Ports {
+        mdns: vec![],
+        beacon: vec![free_port()],
+        details: vec![details],
+    };
+    let identity = |id: &str, role: &str| Identity {
+        id: id.into(),
+        name: format!("TEST-{id}"),
+        role: role.into(),
+        version: "test".into(),
+        os: "test".into(),
+        port: 0,
+        addresses: vec![],
+    };
+    let b_port = free_port();
+    let b = Discovery::start(identity("bbbb", "Timer"), &[], ports(b_port));
+    b.set_snapshot(&demo());
+    let a = Discovery::start(
+        identity("aaaa", "PowerPoint Main"),
+        &[format!("127.0.0.1:{b_port}")],
+        ports(free_port()),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        {
+            let state = a.state();
+            if let Some(peer) = state.peers.get("bbbb")
+                && peer.details.is_some()
+            {
+                assert_eq!(peer.identity.role, "Timer");
+                assert_eq!(peer.status(Instant::now()), PeerStatus::Online);
+                assert!(peer.heard.contains_key(&Channel::Direct));
+                assert_eq!(
+                    peer.details.as_ref().unwrap().computer.as_deref(),
+                    Some("EXAMPLE-PLAYBACK-1")
+                );
+                assert_eq!(state.manual[0].peer_id.as_deref(), Some("bbbb"));
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "peer details never arrived");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    b.set_role("Timer 2");
+    assert!(a.add_manual("127.0.0.1:1").is_ok());
+    assert!(a.add_manual("127.0.0.1:1").is_err(), "duplicates refused");
+    assert!(a.add_manual("nonsense").is_err());
+    a.remove_manual("127.0.0.1:1");
+    a.set_viewing(Some("bbbb"));
+    a.forget("bbbb");
+    assert!(!a.state().peers.contains_key("bbbb"));
+    a.stop();
+    b.stop();
+}
+
 #[cfg(feature = "desktop")]
 #[test]
 fn gui_renders_demo_unavailable_and_config_error_states() {
     for demo in [false, true] {
-        for tab in [Tab::Overview, Tab::Network, Tab::Displays] {
+        for tab in [Tab::Overview, Tab::Network, Tab::Displays, Tab::Machines] {
             for size in [[420.0, 360.0], [780.0, 640.0]] {
                 let mut app = stage_info::gui::App::new(
                     Ok(Config {
-                        version: 1,
                         start_tab: tab,
+                        sharing: false,
+                        ..Config::default()
                     }),
+                    None,
                     demo,
                 );
                 let ctx = eframe::egui::Context::default();
@@ -248,8 +379,18 @@ fn gui_renders_demo_unavailable_and_config_error_states() {
             }
         }
     }
-    let mut app = stage_info::gui::App::new(Err("Invalid preferences".into()), false);
+    let mut app = stage_info::gui::App::new(Err("Invalid preferences".into()), None, true);
     let ctx = eframe::egui::Context::default();
+    let _ = ctx.run(Default::default(), |ctx| app.show(ctx));
+    // Sharing stays off in tests so nothing is announced on the build network.
+    let mut app = stage_info::gui::App::new(
+        Ok(Config {
+            sharing: false,
+            ..Config::default()
+        }),
+        None,
+        false,
+    );
     let _ = ctx.run(Default::default(), |ctx| app.show(ctx));
     // The live reading arrives from the worker thread without blocking rendering.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -258,4 +399,85 @@ fn gui_renders_demo_unavailable_and_config_error_states() {
         let _ = ctx.run(Default::default(), |ctx| app.show(ctx));
     }
     assert!(!app.is_refreshing(), "live collection finished");
+}
+
+/// Automatic discovery through mDNS between two instances on this host. Needs
+/// host multicast, so it is opt-in: `cargo test -- --ignored`. UDP broadcast
+/// cannot be checked on one host (many systems do not deliver a host's own
+/// broadcasts back to it); it needs two machines.
+#[test]
+#[ignore = "needs host multicast"]
+fn discovery_finds_peers_automatically_by_mdns() {
+    use stage_info::discovery::{Channel, Discovery, Identity, Ports};
+    use std::time::{Duration, Instant};
+    let free_port = || {
+        std::net::UdpSocket::bind("0.0.0.0:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let shared = Ports {
+        mdns: vec![free_port()],
+        beacon: vec![free_port()],
+        details: vec![],
+    };
+    let identity = |id: &str, role: &str| Identity {
+        id: id.into(),
+        name: format!("AUTO-{id}"),
+        role: role.into(),
+        version: "test".into(),
+        os: "test".into(),
+        port: 0,
+        addresses: vec![],
+    };
+    let a = Discovery::start(identity("aaaa", "Video"), &[], shared.clone());
+    let b = Discovery::start(identity("bbbb", "Timer"), &[], shared);
+    a.set_snapshot(&demo());
+    b.set_snapshot(&demo());
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let mut channels = Default::default();
+    while Instant::now() < deadline {
+        if let Some(peer) = a.state().peers.get("bbbb") {
+            channels = peer.heard.keys().copied().collect::<Vec<_>>();
+            if channels.contains(&Channel::Mdns) {
+                assert_eq!(peer.identity.role, "Timer");
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let health = format!("{:?}", a.state().health);
+    a.stop();
+    b.stop();
+    assert!(
+        channels.contains(&Channel::Mdns),
+        "heard via {channels:?}; health {health}"
+    );
+}
+
+/// The documented protocol examples decode, and a peer's snapshot round-trips.
+#[test]
+fn documented_discovery_examples_decode() {
+    use stage_info::discovery::wire::{self, Message};
+    let hello = include_str!("../../../docs/interfaces/examples/stage-info-hello-v1.json");
+    let compact =
+        serde_json::to_vec(&serde_json::from_str::<serde_json::Value>(hello).unwrap()).unwrap();
+    let Ok(Message::Hello { identity, .. }) = wire::decode_datagram(&compact) else {
+        panic!("hello example must decode");
+    };
+    assert_eq!(identity.role, "PowerPoint Main");
+    assert_eq!(identity.port, 47474);
+
+    let info = include_str!("../../../docs/interfaces/examples/stage-info-info-v1.json");
+    let decoded = wire::decode_info(info.as_bytes()).unwrap();
+    assert_eq!(decoded.identity, identity);
+    let snapshot = decoded.snapshot.unwrap();
+    assert_eq!(
+        report::text(&snapshot, "", false),
+        report::text(&demo(), "", false)
+    );
+    // Received values are validated: an out-of-range prefix is refused.
+    let broken = info.replacen("\"prefix\": 24", "\"prefix\": 99", 1);
+    assert!(wire::decode_info(broken.as_bytes()).is_err());
 }

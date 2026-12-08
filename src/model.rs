@@ -2,10 +2,12 @@
 //!
 //! Desktop pixels and active signal pixels must never be conflated, and a value a
 //! platform does not report stays `None` rather than being inferred.
+use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// How an address was assigned, when the platform reports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AddressOrigin {
     Manual,
     Dhcp,
@@ -27,13 +29,34 @@ impl AddressOrigin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "AddressFields")]
 pub struct Address {
     pub ip: IpAddr,
     prefix: u8,
     pub origin: Option<AddressOrigin>,
     /// The operating system detected another device using this address.
     pub conflict: bool,
+}
+
+/// Unvalidated wire form; [`Address`] deserializes through it so prefixes are checked.
+#[derive(Deserialize)]
+struct AddressFields {
+    ip: IpAddr,
+    prefix: u8,
+    #[serde(default)]
+    origin: Option<AddressOrigin>,
+    #[serde(default)]
+    conflict: bool,
+}
+
+impl TryFrom<AddressFields> for Address {
+    type Error = String;
+    fn try_from(fields: AddressFields) -> Result<Self, String> {
+        let mut address = Self::new(fields.ip, fields.prefix)?.with_origin(fields.origin);
+        address.conflict = fields.conflict;
+        Ok(address)
+    }
 }
 
 impl Address {
@@ -95,7 +118,8 @@ impl Address {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AdapterKind {
     Ethernet,
     WiFi,
@@ -120,7 +144,8 @@ impl AdapterKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LinkState {
     Up,
     Down,
@@ -137,7 +162,7 @@ impl LinkState {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Network {
     /// Name the operating system shows to people, e.g. "Ethernet 2" or "eth0".
     pub name: String,
@@ -233,7 +258,7 @@ pub fn mac_label(bytes: &[u8]) -> Option<String> {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pixels(pub u32, pub u32);
 
 impl std::fmt::Display for Pixels {
@@ -242,10 +267,24 @@ impl std::fmt::Display for Pixels {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RefreshRateFields")]
 pub struct RefreshRate {
     numerator: u32,
     denominator: u32,
+}
+
+#[derive(Deserialize)]
+struct RefreshRateFields {
+    numerator: u32,
+    denominator: u32,
+}
+
+impl TryFrom<RefreshRateFields> for RefreshRate {
+    type Error = String;
+    fn try_from(fields: RefreshRateFields) -> Result<Self, String> {
+        Self::new(fields.numerator, fields.denominator)
+    }
 }
 
 impl RefreshRate {
@@ -271,7 +310,8 @@ impl RefreshRate {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ScanFormat {
     Progressive,
     InterlacedUpperFirst,
@@ -291,7 +331,8 @@ impl ScanFormat {
 }
 
 /// Clockwise rotation applied between the desktop and the output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rotation {
     None,
     Cw90,
@@ -314,7 +355,8 @@ impl Rotation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DisplayKind {
     External,
     /// Laptop panel or other built-in screen.
@@ -323,7 +365,7 @@ pub enum DisplayKind {
     Virtual,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Display {
     pub name: String,
     /// Connector such as HDMI or DisplayPort, when reported.
@@ -403,7 +445,7 @@ pub fn duplicates_of<'a>(displays: &'a [Display], display: &Display) -> Vec<&'a 
 /// A collected section, or a reason it is unavailable. Never an empty success.
 pub type Section<T> = Result<T, String>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub computer: Option<String>,
     pub networks: Section<Vec<Network>>,
