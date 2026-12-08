@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- No changes yet.
+
+## v0.8.7 — 2026-12-08
+
 - Overhauled Stage Info for Windows, its primary target, which previously showed
   only "not implemented". Native `GetAdaptersAddresses` network collection (IPv4
   and IPv6 with origin, adapter type and state, virtual/VPN detection, gateways,
