@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- No changes yet.
+
+## v0.8.8 — 2026-12-08
+
 - Added machine roles and automatic discovery of other Stage Info computers. The
   user-entered **machine role** (e.g. PowerPoint Main, PC Video 1, Timer) leads
   the header and window title, with an unmissable prompt until it is set. The new
