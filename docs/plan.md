@@ -123,10 +123,27 @@ needs; until it is built and validated, everything above stays as stated.
   software (PowerPoint, PowerPoint Video Monitor, MPC-HC, VLC, vMix, QLab…,
   aligned with Config Central), shared per machine, with launch and relaunch
   for allow-listed entries, mainly PowerPoint Video Monitor.
-- [Protocol compatibility](tasks/protocol-compatibility.md): tolerant readers,
-  capabilities and versioning. The protocol is in its development phase: a
-  release may break compatibility (with a protocol bump and a clear notice)
-  until the owner declares it stable; after that, only additive changes.
+
+## Discovery protocol policy
+
+Protocol 2 (built from [tasks/protocol-compatibility.md](tasks/protocol-compatibility.md))
+has tolerant readers, a minor version and capabilities; see
+`docs/interfaces/stage-info.md`. **Current phase: development.** A release may
+break compatibility when that gives a better design, if it bumps `protocol`,
+lists the break in the changelog and release notes, and keeps the "different
+Stage Info version" notice; no shims for development-phase versions. Once the
+owner declares the protocol stable, only additive optional changes are allowed;
+anything else needs a negotiated new major spoken alongside the old one for a
+documented overlap period. Still open for the owner: what ends the development
+phase, and how long a new stable major must keep speaking the previous one.
+
+Validation: golden examples decoded by tests; every optional field removed in
+turn, every value replaced by garbage (wrong types, huge numbers and strings,
+nested values, 5000-item lists) and future fields, enum values, sections,
+capabilities and message/request types, all keeping the identity and every
+untouched section (`tests/protocol.rs`); protocol 1 examples give the
+incompatibility notice; a loopback peer serving a future-minor payload is read
+with its dropped value noted.
 
 ## Desktop matching validation
 

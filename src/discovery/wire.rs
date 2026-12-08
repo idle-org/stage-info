@@ -1,21 +1,31 @@
-//! Discovery wire format, protocol 1. Documented in `docs/interfaces/stage-info.md`.
+//! Discovery wire format, protocol 2. Documented in `docs/interfaces/stage-info.md`.
 //!
 //! * UDP beacon datagrams carry a [`Message`] (`hello` or `bye`), at most
 //!   [`MAX_DATAGRAM`] bytes.
-//! * The TCP details server answers one [`Query`] line with one [`Info`] line,
-//!   at most [`MAX_INFO`] bytes, then closes the connection.
+//! * The TCP details server answers one request line with one reply line, at
+//!   most [`MAX_INFO`] bytes, then closes the connection. A `query` is answered
+//!   with [`Info`]; any request type it does not know with `unsupported`.
 //!
-//! Every received value is validated and bounded; anything else is ignored.
-use crate::{config::clean_role, model::Snapshot};
+//! Readers are tolerant ([`crate::tolerant`]): only `app`, `protocol` and the
+//! machine `id` are required. Every other value may be missing, unknown or
+//! invalid and then reads as unknown, item by item. Writers never change the
+//! meaning of a field; they add new ones.
+use crate::{config::clean_role, model::Snapshot, tolerant};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::net::IpAddr;
 
 pub const APP: &str = "stage-info";
-pub const PROTOCOL: u32 = 1;
+/// Major protocol: a different major is incompatible and only named in a notice.
+pub const PROTOCOL: u32 = 2;
+/// Minor protocol: additive changes only; a higher minor is always readable.
+pub const MINOR: u32 = 0;
 pub const MAX_DATAGRAM: usize = 1200;
 pub const MAX_INFO: usize = 512 * 1024;
 pub const MAX_ADDRESSES: usize = 32;
+pub const MAX_CAPABILITIES: usize = 32;
 const MAX_TEXT: usize = 64;
+const MAX_REQUEST: usize = 4096;
 
 /// Who a machine is and where to reach its details server.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -23,19 +33,30 @@ pub struct Identity {
     /// Stable per machine: derived from the computer name and hardware addresses.
     pub id: String,
     /// Computer name.
+    #[serde(default, deserialize_with = "tolerant::text")]
     pub name: String,
     /// User-entered machine role; empty when not set.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "tolerant::text")]
     pub role: String,
     /// Stage Info version.
+    #[serde(default, deserialize_with = "tolerant::text")]
     pub version: String,
     /// Operating system family, e.g. `windows`.
+    #[serde(default, deserialize_with = "tolerant::text")]
     pub os: String,
-    /// TCP port of the details server; 0 while unavailable.
+    /// TCP port of the details server; 0 while unavailable or unknown.
+    #[serde(default, deserialize_with = "tolerant::value")]
     pub port: u16,
     /// Addresses to reach the machine, most useful first.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "tolerant::list")]
     pub addresses: Vec<IpAddr>,
+    /// Minor protocol version of the sender; stamped by the encoders.
+    #[serde(default, deserialize_with = "tolerant::value")]
+    pub minor: u32,
+    /// Optional features this machine offers now, e.g. `"app-launch"`.
+    /// Requests are only sent to machines that list them; unknown ones are ignored.
+    #[serde(default, deserialize_with = "tolerant::texts")]
+    pub capabilities: Vec<String>,
 }
 
 impl Identity {
@@ -64,11 +85,27 @@ impl Identity {
         self.version = bound(&self.version);
         self.os = bound(&self.os);
         self.addresses.truncate(MAX_ADDRESSES);
+        self.capabilities.retain(|c| is_capability(c));
+        self.capabilities.truncate(MAX_CAPABILITIES);
         Ok(self)
+    }
+
+    /// The machine offers this capability (see [`Identity::capabilities`]).
+    pub fn offers(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|c| c == capability)
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Capability names: 1–32 lowercase ASCII letters, digits or `-`.
+pub fn is_capability(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
     /// Periodic announcement, broadcast and sent to manually added machines.
@@ -89,40 +126,61 @@ pub enum Message {
 /// Why a message was not accepted.
 #[derive(Debug, PartialEq)]
 pub enum Rejected {
-    /// Not a Stage Info message, malformed, or out of bounds: silently ignored.
+    /// Not a Stage Info message, malformed, out of bounds, or a message type this
+    /// version does not know: silently ignored.
     Invalid(String),
-    /// A Stage Info message from a newer or older protocol: shown to the user.
+    /// A Stage Info message from another major protocol: shown to the user.
     Incompatible { name: String, protocol: u32 },
 }
 
-#[derive(Deserialize)]
-struct Envelope {
-    app: String,
-    protocol: u32,
-    #[serde(default)]
-    name: String,
-}
-
-fn check_envelope(bytes: &[u8]) -> Result<(), Rejected> {
-    let envelope: Envelope =
+/// Parse JSON and check `app` and the major `protocol`.
+fn envelope(bytes: &[u8]) -> Result<Value, Rejected> {
+    let value: Value =
         serde_json::from_slice(bytes).map_err(|e| Rejected::Invalid(e.to_string()))?;
-    if envelope.app != APP {
+    if value.get("app").and_then(Value::as_str) != Some(APP) {
         return Err(Rejected::Invalid("not a Stage Info message".into()));
     }
-    if envelope.protocol != PROTOCOL {
+    let Some(protocol) = value.get("protocol").and_then(Value::as_u64) else {
+        return Err(Rejected::Invalid("missing protocol".into()));
+    };
+    if protocol != u64::from(PROTOCOL) {
+        let name = value.get("name").and_then(Value::as_str).unwrap_or("");
         return Err(Rejected::Incompatible {
-            name: envelope.name.chars().take(MAX_TEXT).collect(),
-            protocol: envelope.protocol,
+            name: name
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(MAX_TEXT)
+                .collect(),
+            protocol: u32::try_from(protocol).unwrap_or(u32::MAX),
         });
     }
-    Ok(())
+    Ok(value)
+}
+
+fn kind(value: &Value) -> &str {
+    value.get("type").and_then(Value::as_str).unwrap_or("")
+}
+
+fn identity_from(value: Value) -> Result<Identity, Rejected> {
+    Identity::deserialize(value)
+        .map_err(|e| Rejected::Invalid(e.to_string()))?
+        .validate()
+        .map_err(Rejected::Invalid)
+}
+
+/// Our identity as sent: the current minor version stamped in.
+fn stamped(identity: &Identity) -> Identity {
+    Identity {
+        minor: MINOR,
+        ..identity.clone()
+    }
 }
 
 pub fn hello(identity: &Identity) -> Message {
     Message::Hello {
         app: APP.into(),
         protocol: PROTOCOL,
-        identity: identity.clone(),
+        identity: stamped(identity),
     }
 }
 
@@ -134,16 +192,17 @@ pub fn bye(id: &str) -> Message {
     }
 }
 
-/// Encode for UDP, dropping trailing addresses until the datagram fits.
+/// Encode for UDP, dropping trailing addresses, then capabilities, until the
+/// datagram fits.
 pub fn encode_datagram(message: &Message) -> Vec<u8> {
     let mut message = message.clone();
     loop {
         let bytes = serde_json::to_vec(&message).expect("messages always serialize");
         match &mut message {
-            Message::Hello { identity, .. }
-                if bytes.len() > MAX_DATAGRAM && !identity.addresses.is_empty() =>
-            {
-                identity.addresses.pop();
+            Message::Hello { identity, .. } if bytes.len() > MAX_DATAGRAM => {
+                if identity.addresses.pop().is_none() && identity.capabilities.pop().is_none() {
+                    return bytes;
+                }
             }
             _ => return bytes,
         }
@@ -154,75 +213,161 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<Message, Rejected> {
     if bytes.len() > MAX_DATAGRAM {
         return Err(Rejected::Invalid("datagram too large".into()));
     }
-    check_envelope(bytes)?;
-    let message: Message =
-        serde_json::from_slice(bytes).map_err(|e| Rejected::Invalid(e.to_string()))?;
-    match message {
-        Message::Hello {
-            app,
-            protocol,
-            identity,
-        } => Ok(Message::Hello {
-            app,
-            protocol,
-            identity: identity.validate().map_err(Rejected::Invalid)?,
+    let value = envelope(bytes)?;
+    match kind(&value) {
+        "hello" => Ok(Message::Hello {
+            app: APP.into(),
+            protocol: PROTOCOL,
+            identity: identity_from(value)?,
         }),
-        Message::Bye { app, protocol, id } => {
-            let id = Identity {
-                id,
-                name: "x".into(),
-                ..Identity::default()
-            }
-            .validate()
-            .map_err(Rejected::Invalid)?
-            .id;
-            Ok(Message::Bye { app, protocol, id })
+        "bye" => {
+            let id = value.get("id").cloned().unwrap_or(Value::Null);
+            let id = identity_from(serde_json::json!({ "id": id }))?.id;
+            Ok(bye(&id))
         }
+        other => Err(Rejected::Invalid(format!(
+            "unknown message type {:?}",
+            tolerant::clean(other)
+        ))),
     }
 }
 
-/// The one-line request sent to a details server.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-pub struct Query {
-    pub app: String,
-    pub protocol: u32,
-    #[serde(rename = "type")]
-    pub kind: String,
+/// A request line received by the details server.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    /// Ask for [`Info`].
+    Query,
+    /// A request type this version does not handle; answered with
+    /// [`unsupported_line`]. Later request types arrive here until handled.
+    Other { kind: String, body: Value },
 }
 
+/// The one-line `query` request.
 pub fn query_line() -> Vec<u8> {
-    let mut bytes = serde_json::to_vec(&Query {
-        app: APP.into(),
-        protocol: PROTOCOL,
-        kind: "query".into(),
-    })
-    .expect("queries always serialize");
+    request_line("query", serde_json::Map::new())
+}
+
+/// A request line: envelope, `type`, and the given extra fields.
+pub fn request_line(kind: &str, mut fields: serde_json::Map<String, Value>) -> Vec<u8> {
+    fields.insert("app".into(), APP.into());
+    fields.insert("protocol".into(), PROTOCOL.into());
+    fields.insert("type".into(), kind.into());
+    let mut bytes = serde_json::to_vec(&fields).expect("requests always serialize");
     bytes.push(b'\n');
     bytes
 }
 
-pub fn is_query(line: &[u8]) -> bool {
-    serde_json::from_slice::<Query>(line)
-        .is_ok_and(|q| q.app == APP && q.protocol == PROTOCOL && q.kind == "query")
+pub fn parse_request(line: &[u8]) -> Result<Request, Rejected> {
+    if line.len() > MAX_REQUEST {
+        return Err(Rejected::Invalid("request too large".into()));
+    }
+    let value = envelope(line)?;
+    Ok(match kind(&value) {
+        "query" => Request::Query,
+        other => Request::Other {
+            kind: tolerant::clean(other).chars().take(MAX_TEXT).collect(),
+            body: value,
+        },
+    })
+}
+
+/// Structured answer to a request type this machine does not handle.
+pub fn unsupported_line(kind: &str) -> Vec<u8> {
+    let mut fields = serde_json::Map::new();
+    fields.insert("request".into(), kind.into());
+    reply_line("unsupported", fields)
+}
+
+/// A reply line: envelope, `type`, and the given extra fields.
+pub fn reply_line(kind: &str, fields: serde_json::Map<String, Value>) -> Vec<u8> {
+    request_line(kind, fields)
+}
+
+/// Parse a reply line of any type; the caller interprets `type`.
+pub fn parse_reply(line: &[u8]) -> Result<Value, Rejected> {
+    if line.len() > MAX_INFO + 1 {
+        return Err(Rejected::Invalid("reply too large".into()));
+    }
+    envelope(line)
+}
+
+/// mDNS TXT keys and values for an identity: the single definition shared with
+/// [`identity_from_txt`]. Capabilities are comma-separated in `caps`.
+pub fn txt_properties(identity: &Identity) -> Vec<(&'static str, String)> {
+    let mut caps = String::new();
+    for capability in &identity.capabilities {
+        if caps.len() + capability.len() + 1 > 200 {
+            break;
+        }
+        if !caps.is_empty() {
+            caps.push(',');
+        }
+        caps.push_str(capability);
+    }
+    vec![
+        ("app", APP.into()),
+        ("protocol", PROTOCOL.to_string()),
+        ("minor", MINOR.to_string()),
+        ("id", identity.id.clone()),
+        ("name", identity.name.clone()),
+        ("role", identity.role.clone()),
+        ("version", identity.version.clone()),
+        ("os", identity.os.clone()),
+        ("caps", caps),
+    ]
+}
+
+/// Read an identity from mDNS TXT values (`get` returns "" when missing).
+/// The port and addresses come from the SRV and address records instead.
+pub fn identity_from_txt(get: impl Fn(&str) -> String) -> Result<Identity, Rejected> {
+    if get("app") != APP {
+        return Err(Rejected::Invalid("not Stage Info".into()));
+    }
+    let protocol = get("protocol").parse::<u32>().unwrap_or(0);
+    if protocol != PROTOCOL {
+        return Err(Rejected::Incompatible {
+            name: get("name").chars().take(MAX_TEXT).collect(),
+            protocol,
+        });
+    }
+    Identity {
+        id: get("id"),
+        name: get("name"),
+        role: get("role"),
+        version: get("version"),
+        os: get("os"),
+        minor: get("minor").parse().unwrap_or(0),
+        capabilities: get("caps").split(',').map(str::to_string).collect(),
+        ..Identity::default()
+    }
+    .validate()
+    .map_err(Rejected::Invalid)
 }
 
 /// Everything a machine discloses: identity plus its latest live reading.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Info {
     pub app: String,
     pub protocol: u32,
+    #[serde(rename = "type")]
+    pub kind: String,
     #[serde(flatten)]
     pub identity: Identity,
     /// `None` until the machine has finished its first live reading.
     pub snapshot: Option<Snapshot>,
+    /// Received values that were present but not understood and were dropped.
+    #[serde(skip)]
+    pub dropped: usize,
 }
 
 pub fn encode_info(identity: &Identity, snapshot: Option<&Snapshot>) -> Vec<u8> {
     let info = Info {
         app: APP.into(),
         protocol: PROTOCOL,
-        identity: identity.clone(),
+        kind: "info".into(),
+        identity: stamped(identity),
         snapshot: snapshot.cloned(),
+        dropped: 0,
     };
     let mut bytes = serde_json::to_vec(&info).expect("info always serializes");
     if bytes.len() > MAX_INFO {
@@ -238,14 +383,32 @@ pub fn encode_info(identity: &Identity, snapshot: Option<&Snapshot>) -> Vec<u8> 
 }
 
 pub fn decode_info(bytes: &[u8]) -> Result<Info, Rejected> {
-    if bytes.len() > MAX_INFO + 1 {
-        return Err(Rejected::Invalid("details too large".into()));
+    let mut value = parse_reply(bytes)?;
+    match kind(&value) {
+        "info" => {}
+        "unsupported" => return Err(Rejected::Invalid("the machine refused the query".into())),
+        other => {
+            return Err(Rejected::Invalid(format!(
+                "unexpected reply {:?}",
+                tolerant::clean(other)
+            )));
+        }
     }
-    check_envelope(bytes)?;
-    let mut info: Info =
-        serde_json::from_slice(bytes).map_err(|e| Rejected::Invalid(e.to_string()))?;
-    info.identity = info.identity.validate().map_err(Rejected::Invalid)?;
-    Ok(info)
+    let raw_snapshot = value
+        .as_object_mut()
+        .and_then(|fields| fields.remove("snapshot"))
+        .unwrap_or(Value::Null);
+    let identity = identity_from(value)?;
+    let (snapshot, dropped) =
+        tolerant::counting(|| tolerant::parse::<Option<Snapshot>>(raw_snapshot));
+    Ok(Info {
+        app: APP.into(),
+        protocol: PROTOCOL,
+        kind: "info".into(),
+        identity,
+        snapshot,
+        dropped,
+    })
 }
 
 #[cfg(test)]
@@ -263,6 +426,8 @@ mod tests {
             os: "windows".into(),
             port: 47474,
             addresses: vec![IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10))],
+            minor: MINOR,
+            capabilities: vec!["example-feature".into()],
         }
     }
 
@@ -275,62 +440,67 @@ mod tests {
     }
 
     #[test]
-    fn oversized_hello_drops_addresses_to_fit() {
+    fn oversized_hello_drops_addresses_then_capabilities_to_fit() {
         let mut big = identity();
         big.addresses = (0..200)
             .map(|i| IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, i)))
             .collect();
         let bytes = encode_datagram(&super::hello(&big));
         assert!(bytes.len() <= MAX_DATAGRAM);
-        let Ok(Message::Hello { identity, .. }) = decode_datagram(&bytes) else {
+        let Ok(Message::Hello { identity: got, .. }) = decode_datagram(&bytes) else {
             panic!("still decodes");
         };
-        assert!(!identity.addresses.is_empty() && identity.addresses.len() <= MAX_ADDRESSES);
+        assert!(!got.addresses.is_empty() && got.addresses.len() <= MAX_ADDRESSES);
+        let mut caps = identity();
+        caps.addresses.clear();
+        caps.capabilities = (0..100).map(|i| format!("capability-{i:03}")).collect();
+        let bytes = encode_datagram(&super::hello(&caps));
+        assert!(bytes.len() <= MAX_DATAGRAM);
+        assert!(decode_datagram(&bytes).is_ok());
     }
 
     #[test]
-    fn foreign_invalid_and_incompatible_messages_are_rejected() {
-        assert!(matches!(
-            decode_datagram(b"garbage"),
-            Err(Rejected::Invalid(_))
+    fn foreign_invalid_unknown_and_incompatible_messages() {
+        let invalid = |bytes: &[u8]| matches!(decode_datagram(bytes), Err(Rejected::Invalid(_)));
+        assert!(invalid(b"garbage"));
+        assert!(invalid(
+            br#"{"app":"other","protocol":2,"type":"bye","id":"a"}"#
         ));
-        assert!(matches!(
-            decode_datagram(br#"{"app":"other","protocol":1,"type":"bye","id":"a"}"#),
-            Err(Rejected::Invalid(_))
+        assert!(invalid(br#"{"app":"stage-info","type":"bye","id":"a"}"#));
+        assert!(invalid(
+            br#"{"app":"stage-info","protocol":2,"type":"bye","id":""}"#
         ));
+        // A future message type is ignored, never treated as incompatible.
+        assert!(invalid(
+            br#"{"app":"stage-info","protocol":2,"type":"status","id":"a"}"#
+        ));
+        assert!(invalid(&vec![b' '; MAX_DATAGRAM + 1]));
         assert_eq!(
-            decode_datagram(br#"{"app":"stage-info","protocol":2,"type":"hello","name":"NEW-PC"}"#),
+            decode_datagram(br#"{"app":"stage-info","protocol":3,"type":"hello","name":"NEW-PC"}"#),
             Err(Rejected::Incompatible {
                 name: "NEW-PC".into(),
-                protocol: 2
+                protocol: 3
             })
         );
         let mut bad_id = identity();
         bad_id.id = "../../etc".into();
-        assert!(matches!(
-            decode_datagram(&encode_datagram(&super::hello(&bad_id))),
-            Err(Rejected::Invalid(_))
-        ));
-        assert!(matches!(
-            decode_datagram(&vec![b' '; MAX_DATAGRAM + 1]),
-            Err(Rejected::Invalid(_))
-        ));
-        assert!(matches!(
-            decode_datagram(br#"{"app":"stage-info","protocol":1,"type":"bye","id":""}"#),
-            Err(Rejected::Invalid(_))
-        ));
+        assert!(invalid(&encode_datagram(&super::hello(&bad_id))));
     }
 
     #[test]
-    fn received_text_is_cleaned_and_bounded() {
+    fn received_text_and_capabilities_are_cleaned_and_bounded() {
         let mut noisy = identity();
         noisy.name = format!("\u{7}{}", "N".repeat(500));
         noisy.role = "  Timer\n  ".into();
         noisy.addresses = vec![IpAddr::V4(Ipv4Addr::LOCALHOST); 100];
+        noisy.capabilities = vec!["ok-1".into(), "Bad Cap".into(), String::new()];
+        noisy.capabilities.extend((0..50).map(|i| format!("c{i}")));
         let clean = noisy.validate().unwrap();
         assert_eq!(clean.name.chars().count(), MAX_TEXT);
         assert_eq!(clean.role, "Timer");
         assert_eq!(clean.addresses.len(), MAX_ADDRESSES);
+        assert_eq!(clean.capabilities.len(), MAX_CAPABILITIES);
+        assert!(clean.offers("ok-1") && !clean.offers("Bad Cap"));
         let mut blank = identity();
         blank.name = "  ".into();
         assert_eq!(blank.validate().unwrap().name, "Unnamed computer");
@@ -342,6 +512,7 @@ mod tests {
         assert!(bytes.ends_with(b"\n"));
         let info = decode_info(&bytes).unwrap();
         assert_eq!(info.identity, identity());
+        assert_eq!(info.dropped, 0);
         let snapshot = info.snapshot.unwrap();
         assert_eq!(snapshot.networks().len(), demo().networks().len());
         assert_eq!(
@@ -351,22 +522,78 @@ mod tests {
         let empty = decode_info(&encode_info(&identity(), None)).unwrap();
         assert!(empty.snapshot.is_none());
         assert!(decode_info(&vec![b' '; MAX_INFO + 2]).is_err());
+        assert!(decode_info(&unsupported_line("query")).is_err());
+        assert!(decode_info(br#"{"app":"stage-info","protocol":2,"type":"x","id":"a"}"#).is_err());
     }
 
     #[test]
-    fn invalid_snapshot_values_are_refused() {
+    fn one_invalid_value_drops_only_that_item() {
         let text = String::from_utf8(encode_info(&identity(), Some(&demo()))).unwrap();
         let broken = text.replacen("\"prefix\":24", "\"prefix\":99", 1);
-        assert!(decode_info(broken.as_bytes()).is_err());
+        let info = decode_info(broken.as_bytes()).unwrap();
+        assert_eq!(info.dropped, 1);
+        let snapshot = info.snapshot.unwrap();
+        assert_eq!(
+            snapshot.networks()[0].addresses.len(),
+            demo().networks()[0].addresses.len() - 1
+        );
+        assert_eq!(snapshot.displays().len(), demo().displays().len());
     }
 
     #[test]
-    fn queries_are_recognised() {
+    fn requests_are_recognised_and_unknown_ones_answered() {
         let line = query_line();
-        assert!(is_query(line.trim_ascii_end()));
-        assert!(!is_query(b"GET / HTTP/1.1"));
-        assert!(!is_query(
-            br#"{"app":"stage-info","protocol":9,"type":"query"}"#
+        assert_eq!(parse_request(line.trim_ascii_end()), Ok(Request::Query));
+        assert!(matches!(
+            parse_request(b"GET / HTTP/1.1"),
+            Err(Rejected::Invalid(_))
+        ));
+        assert!(matches!(
+            parse_request(br#"{"app":"stage-info","protocol":9,"type":"query"}"#),
+            Err(Rejected::Incompatible { protocol: 9, .. })
+        ));
+        let future = request_line("teleport", serde_json::Map::new());
+        let Ok(Request::Other { kind, .. }) = parse_request(future.trim_ascii_end()) else {
+            panic!("future requests are recognised");
+        };
+        assert_eq!(kind, "teleport");
+        let answer = parse_reply(unsupported_line(&kind).trim_ascii_end()).unwrap();
+        assert_eq!(answer["type"], "unsupported");
+        assert_eq!(answer["request"], "teleport");
+        assert!(parse_request(&vec![b' '; MAX_REQUEST + 1]).is_err());
+    }
+
+    #[test]
+    fn mdns_txt_round_trips_from_one_definition() {
+        let mut local = identity();
+        local.capabilities = (0..40).map(|i| format!("feature-{i:02}")).collect();
+        let txt = txt_properties(&local);
+        let get = |key: &str| {
+            txt.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert!(get("caps").len() <= 200);
+        let read = identity_from_txt(get).unwrap();
+        assert_eq!((read.id.as_str(), read.minor), (local.id.as_str(), MINOR));
+        assert!(read.offers("feature-00"));
+        let old = |key: &str| match key {
+            "app" => APP.to_string(),
+            "protocol" => "1".into(),
+            "name" => "OLD-PC".into(),
+            _ => String::new(),
+        };
+        assert_eq!(
+            identity_from_txt(old),
+            Err(Rejected::Incompatible {
+                name: "OLD-PC".into(),
+                protocol: 1
+            })
+        );
+        assert!(matches!(
+            identity_from_txt(|_| String::new()),
+            Err(Rejected::Invalid(_))
         ));
     }
 }

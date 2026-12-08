@@ -115,6 +115,9 @@ pub struct Peer {
     pub details: Option<Snapshot>,
     pub details_at: Option<Instant>,
     pub details_error: Option<String>,
+    /// Values in the last details that were present but not understood
+    /// (probably sent by a newer Stage Info) and were dropped.
+    pub details_dropped: usize,
     pub last_check: Option<Instant>,
 }
 
@@ -129,6 +132,7 @@ impl Peer {
             details: None,
             details_at: None,
             details_error: None,
+            details_dropped: 0,
             last_check: None,
         }
     }
@@ -557,6 +561,7 @@ mod tests {
             os: "windows".into(),
             port: 47474,
             addresses: vec!["192.0.2.10".parse().unwrap()],
+            ..Identity::default()
         }
     }
 

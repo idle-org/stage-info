@@ -185,6 +185,7 @@ impl App {
             os: std::env::consts::OS.into(),
             port: 0,
             addresses: discovery::announced_addresses(live),
+            ..Identity::default()
         };
         let started = Discovery::start(identity, &self.config.manual_peers, Ports::default());
         started.set_snapshot(live);

@@ -1,6 +1,6 @@
 # Task: a robust, backward- and forward-compatible discovery protocol
 
-Status: **not started**. Written 2026-12-08 for a separate agent session.
+Status: **built** 2026-12-08 (protocol 2). Written 2026-12-08 for a separate agent session.
 Requested by the repository owner.
 
 ## Goal

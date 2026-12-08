@@ -269,12 +269,16 @@ fn serve(shared: &Shared, mut stream: TcpStream) -> io::Result<()> {
         }
         line.push(byte[0]);
     }
-    if !wire::is_query(&line) {
-        return Ok(());
-    }
-    let reply = {
-        let state = shared.lock();
-        wire::encode_info(&state.local, state.local_snapshot.as_ref())
+    let reply = match wire::parse_request(&line) {
+        Ok(wire::Request::Query) => {
+            let state = shared.lock();
+            wire::encode_info(&state.local, state.local_snapshot.as_ref())
+        }
+        Ok(wire::Request::Other { kind, .. }) => wire::unsupported_line(&kind),
+        // Another major protocol: answer with our identity only, so the other
+        // side names this machine in its "different version" notice.
+        Err(wire::Rejected::Incompatible { .. }) => wire::encode_info(&shared.lock().local, None),
+        Err(wire::Rejected::Invalid(_)) => return Ok(()),
     };
     stream.write_all(&reply)?;
     stream.flush()
@@ -388,6 +392,7 @@ fn checker_loop(shared: &Shared) -> Result<(), String> {
                                 if info.snapshot.is_some() {
                                     peer.details = info.snapshot;
                                     peer.details_at = Some(now);
+                                    peer.details_dropped = info.dropped;
                                 }
                                 peer.details_error = None;
                             }
@@ -412,6 +417,7 @@ fn checker_loop(shared: &Shared) -> Result<(), String> {
                                 if info.snapshot.is_some() {
                                     peer.details = info.snapshot;
                                     peer.details_at = Some(now);
+                                    peer.details_dropped = info.dropped;
                                 }
                                 peer.details_error = None;
                             }
@@ -466,16 +472,7 @@ fn service_info(local: &Identity) -> Result<ServiceInfo, String> {
     let name: String = local.name.chars().take(40).collect();
     let instance = format!("{name} [{short}]");
     let host = format!("{}-{short}.local.", dns_label(&local.name));
-    let protocol = wire::PROTOCOL.to_string();
-    let properties = [
-        ("app", wire::APP),
-        ("protocol", protocol.as_str()),
-        ("id", local.id.as_str()),
-        ("name", local.name.as_str()),
-        ("role", local.role.as_str()),
-        ("version", local.version.as_str()),
-        ("os", local.os.as_str()),
-    ];
+    let properties = wire::txt_properties(local);
     ServiceInfo::new(
         SERVICE_TYPE,
         &instance,
@@ -495,33 +492,17 @@ fn identity_from_service(service: &mdns_sd::ResolvedService) -> Result<Identity,
             .unwrap_or_default()
             .to_string()
     };
-    if get("app") != wire::APP {
-        return Err(wire::Rejected::Invalid("not Stage Info".into()));
-    }
-    let protocol = get("protocol").parse::<u32>().unwrap_or(0);
-    if protocol != wire::PROTOCOL {
-        return Err(wire::Rejected::Incompatible {
-            name: get("name"),
-            protocol,
-        });
-    }
     let mut addresses: Vec<IpAddr> = service
         .addresses
         .iter()
         .map(mdns_sd::ScopedIp::to_ip_addr)
         .collect();
     addresses.sort_by_key(|ip| (ip.is_ipv6(), *ip));
-    Identity {
-        id: get("id"),
-        name: get("name"),
-        role: get("role"),
-        version: get("version"),
-        os: get("os"),
-        port: service.port,
-        addresses,
-    }
-    .validate()
-    .map_err(wire::Rejected::Invalid)
+    let mut identity = wire::identity_from_txt(get)?;
+    identity.port = service.port;
+    addresses.truncate(wire::MAX_ADDRESSES);
+    identity.addresses = addresses;
+    Ok(identity)
 }
 
 fn mdns_loop(shared: &Shared, port: u16, channel: Channel) -> Result<(), String> {
@@ -618,11 +599,12 @@ mod tests {
             os: "linux".into(),
             port: 47474,
             addresses: vec![],
+            ..Identity::default()
         };
         let info = service_info(&local).unwrap();
         assert!(info.get_fullname().starts_with("PLAYBACK-1 [012345]"));
         assert_eq!(info.get_property_val_str("role"), Some("Timer"));
-        assert_eq!(info.get_property_val_str("protocol"), Some("1"));
+        assert_eq!(info.get_property_val_str("protocol"), Some("2"));
         assert_eq!(info.get_port(), 47474);
     }
 
@@ -648,6 +630,7 @@ mod tests {
             os: "windows".into(),
             port: 47474,
             addresses: vec![],
+            ..Identity::default()
         };
         // Sent through a real socket pair so encoding and the UDP path are exercised.
         let receiver = udp_socket(0).unwrap();

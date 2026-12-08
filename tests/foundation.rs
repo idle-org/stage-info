@@ -309,6 +309,7 @@ fn discovery_peers_exchange_details_over_loopback() {
         os: "test".into(),
         port: 0,
         addresses: vec![],
+        ..Identity::default()
     };
     let b_port = free_port();
     let b = Discovery::start(identity("bbbb", "Timer"), &[], ports(b_port));
@@ -430,6 +431,7 @@ fn discovery_finds_peers_automatically_by_mdns() {
         os: "test".into(),
         port: 0,
         addresses: vec![],
+        ..Identity::default()
     };
     let a = Discovery::start(identity("aaaa", "Video"), &[], shared.clone());
     let b = Discovery::start(identity("bbbb", "Timer"), &[], shared);
@@ -457,10 +459,11 @@ fn discovery_finds_peers_automatically_by_mdns() {
 }
 
 /// The documented protocol examples decode, and a peer's snapshot round-trips.
+/// Protocol 1 examples produce a clear incompatibility, never a crash.
 #[test]
 fn documented_discovery_examples_decode() {
-    use stage_info::discovery::wire::{self, Message};
-    let hello = include_str!("../../../docs/interfaces/examples/stage-info-hello-v1.json");
+    use stage_info::discovery::wire::{self, Message, Rejected};
+    let hello = include_str!("../../../docs/interfaces/examples/stage-info-hello-v2.json");
     let compact =
         serde_json::to_vec(&serde_json::from_str::<serde_json::Value>(hello).unwrap()).unwrap();
     let Ok(Message::Hello { identity, .. }) = wire::decode_datagram(&compact) else {
@@ -469,15 +472,36 @@ fn documented_discovery_examples_decode() {
     assert_eq!(identity.role, "PowerPoint Main");
     assert_eq!(identity.port, 47474);
 
-    let info = include_str!("../../../docs/interfaces/examples/stage-info-info-v1.json");
+    let info = include_str!("../../../docs/interfaces/examples/stage-info-info-v2.json");
     let decoded = wire::decode_info(info.as_bytes()).unwrap();
     assert_eq!(decoded.identity, identity);
+    assert_eq!(decoded.dropped, 0);
     let snapshot = decoded.snapshot.unwrap();
     assert_eq!(
         report::text(&snapshot, "", false),
         report::text(&demo(), "", false)
     );
-    // Received values are validated: an out-of-range prefix is refused.
-    let broken = info.replacen("\"prefix\": 24", "\"prefix\": 99", 1);
-    assert!(wire::decode_info(broken.as_bytes()).is_err());
+    // Our own encoding of the example data matches the documented example.
+    let ours: serde_json::Value =
+        serde_json::from_slice(&wire::encode_info(&identity, Some(&demo()))).unwrap();
+    assert_eq!(
+        ours,
+        serde_json::from_str::<serde_json::Value>(info).unwrap()
+    );
+
+    for old in [
+        include_str!("../../../docs/interfaces/examples/stage-info-hello-v1.json"),
+        include_str!("../../../docs/interfaces/examples/stage-info-info-v1.json"),
+    ] {
+        let expected = Err(Rejected::Incompatible {
+            name: "EXAMPLE-PLAYBACK-1".into(),
+            protocol: 1,
+        });
+        let compact =
+            serde_json::to_vec(&serde_json::from_str::<serde_json::Value>(old).unwrap()).unwrap();
+        if compact.len() <= wire::MAX_DATAGRAM {
+            assert_eq!(wire::decode_datagram(&compact).map(|_| ()), expected);
+        }
+        assert_eq!(wire::decode_info(old.as_bytes()).map(|_| ()), expected);
+    }
 }

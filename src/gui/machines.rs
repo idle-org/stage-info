@@ -32,7 +32,12 @@ struct Row {
     /// Short summaries of the last shared reading; `None` until one arrives.
     summary: Option<Summary>,
     details_error: Option<String>,
+    /// Received values that were not understood (see [`NOT_UNDERSTOOD`]).
+    dropped: usize,
 }
+
+/// Quiet note for a machine whose details were partly not understood.
+const NOT_UNDERSTOOD: &str = "Some details from this machine were not understood: newer version?";
 
 /// What a machine card shows from the machine's shared reading.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,6 +128,7 @@ fn demo_rows() -> Vec<Row> {
             os: "windows".into(),
             port: 47474,
             addresses: vec![ip.parse().expect("demo address")],
+            ..Identity::default()
         },
         status,
         channels: if status == PeerStatus::Online {
@@ -134,6 +140,7 @@ fn demo_rows() -> Vec<Row> {
         summary: Some(summarize(&model::demo())),
         details_error: (status != PeerStatus::Online)
             .then(|| "no answer (offline, or blocked by a firewall)".into()),
+        dropped: 0,
     };
     vec![
         make(
@@ -192,6 +199,7 @@ impl App {
                 last_seen: peer.last_seen().map(|at| now.saturating_duration_since(at)),
                 summary: peer.details.as_ref().map(summarize),
                 details_error: peer.details_error.clone(),
+                dropped: peer.details_dropped,
             })
             .collect()
     }
@@ -684,6 +692,9 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                         .color(MUTED),
                 );
             }
+            if row.dropped > 0 {
+                ui.label(egui::RichText::new(NOT_UNDERSTOOD).size(12.0).color(MUTED));
+            }
             ui.horizontal(|ui| ui.button("Details").clicked()).inner
         });
     if response.inner {
@@ -759,6 +770,12 @@ fn details_body(
         ui.label(egui::RichText::new(message).color(WARNING));
         return;
     };
+    if row.dropped > 0 {
+        ui.label(
+            egui::RichText::new(format!("{NOT_UNDERSTOOD} ({} values ignored)", row.dropped))
+                .color(MUTED),
+        );
+    }
     if row.status != PeerStatus::Online {
         ui.label(
             egui::RichText::new(

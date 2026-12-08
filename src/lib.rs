@@ -7,3 +7,4 @@ pub mod gui;
 pub mod model;
 pub mod platform;
 pub mod report;
+pub mod tolerant;

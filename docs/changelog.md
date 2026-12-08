@@ -10,10 +10,19 @@
 - Planned: running show applications (PowerPoint, PowerPoint Video Monitor,
   MPC-HC, VLC, vMix, QLab…) with launch/relaunch, specified in
   [tasks/show-applications.md](tasks/show-applications.md).
-- Planned: a tolerant, versioned discovery protocol where missing or unknown
-  information never breaks a peer, specified in
-  [tasks/protocol-compatibility.md](tasks/protocol-compatibility.md). Until it is
-  declared stable, releases may still break compatibility.
+- **Discovery protocol 2 (deliberate break).** Machines running 0.8.9 or older
+  (protocol 1) and this version see each other only as "different Stage Info
+  version" until all are updated. In exchange, missing, unknown or invalid
+  values from a newer or older protocol 2 machine never hide it: each reads as
+  unavailable on its own, and a quiet note says some details were not
+  understood. Adds a minor version and capabilities to the identity,
+  language-neutral sections (`{"status":"ok","items":[…]}`), and a structured
+  `unsupported` answer to unknown requests. The protocol stays in its
+  development phase (breaks still possible, always announced). Tested by
+  exhaustive removal/mutation of the golden example and a future-minor loopback
+  peer; not yet checked between real machines.
+  Release note: *Update every show computer together: older Stage Info copies
+  are listed as a different version and their details are not shown.*
 
 ## v0.8.9 — 2026-12-08
 

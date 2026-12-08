@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// How an address was assigned, when the platform reports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AddressOrigin {
     Manual,
@@ -14,6 +14,9 @@ pub enum AddressOrigin {
     /// Automatic link-local configuration such as 169.254.x.x or fe80::/10.
     LinkLocal,
     RouterAdvertisement,
+    /// Also every value this version does not know.
+    #[default]
+    #[serde(other)]
     Other,
 }
 
@@ -44,9 +47,9 @@ pub struct Address {
 struct AddressFields {
     ip: IpAddr,
     prefix: u8,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     origin: Option<AddressOrigin>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     conflict: bool,
 }
 
@@ -118,7 +121,7 @@ impl Address {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdapterKind {
     Ethernet,
@@ -128,6 +131,9 @@ pub enum AdapterKind {
     Tunnel,
     /// Software adapter: virtual machines, containers, bridges, loopback-like.
     Virtual,
+    /// Also every value this version does not know.
+    #[default]
+    #[serde(other)]
     Other,
 }
 
@@ -144,11 +150,14 @@ impl AdapterKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkState {
     Up,
     Down,
+    /// Also every value this version does not know.
+    #[default]
+    #[serde(other)]
     Unknown,
 }
 
@@ -165,18 +174,28 @@ impl LinkState {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Network {
     /// Name the operating system shows to people, e.g. "Ethernet 2" or "eth0".
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
     pub name: String,
     /// Hardware or driver description when it adds information.
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub kind: AdapterKind,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub state: LinkState,
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub mac: Option<String>,
     /// `Some(true)` when IPv4 DHCP is enabled; `None` when not reported.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub dhcp: Option<bool>,
+    #[serde(default, deserialize_with = "crate::tolerant::list")]
     pub gateways: Vec<IpAddr>,
+    #[serde(default, deserialize_with = "crate::tolerant::list")]
     pub dns: Vec<IpAddr>,
     /// Link speed in bits per second.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub speed_bps: Option<u64>,
+    #[serde(default, deserialize_with = "crate::tolerant::list")]
     pub addresses: Vec<Address>,
 }
 
@@ -366,28 +385,44 @@ pub enum DisplayKind {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Display {
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
     pub name: String,
     /// Connector such as HDMI or DisplayPort, when reported.
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub connector: Option<String>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub kind: Option<DisplayKind>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub primary: Option<bool>,
     /// Identifies the desktop this output shows; outputs sharing it are duplicated.
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub source: Option<String>,
     /// Desktop canvas size in physical pixels (before OS text scaling).
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub desktop: Option<Pixels>,
     /// Desktop position of the top-left corner.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub position: Option<(i32, i32)>,
     /// Active pixels of the signal leaving the computer.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub signal: Option<Pixels>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub refresh_rate: Option<RefreshRate>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub scan_format: Option<ScanFormat>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub rotation: Option<Rotation>,
     /// GPU scaling mode used when the desktop and signal differ.
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub gpu_scaling: Option<String>,
     /// OS text/app scaling in percent, e.g. 150.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub os_scale_percent: Option<u32>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub hdr: Option<bool>,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub bits_per_channel: Option<u32>,
 }
 
@@ -447,10 +482,20 @@ pub type Section<T> = Result<T, String>;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
     pub computer: Option<String>,
+    #[serde(
+        default = "crate::tolerant::not_reported",
+        with = "crate::tolerant::section"
+    )]
     pub networks: Section<Vec<Network>>,
+    #[serde(
+        default = "crate::tolerant::not_reported",
+        with = "crate::tolerant::section"
+    )]
     pub displays: Section<Vec<Display>>,
     /// Platform limitations worth explaining that are not errors.
+    #[serde(default, deserialize_with = "crate::tolerant::texts")]
     pub notes: Vec<String>,
 }
 

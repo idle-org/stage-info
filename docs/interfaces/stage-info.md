@@ -34,7 +34,7 @@ The file is portable between supported operating systems. It contains no
 collected observations or computer identifiers, but `role` and `manual_peers`
 describe the show network. Demo mode is never saved.
 
-## Discovery protocol 1
+## Discovery protocol 2
 
 With sharing on, Stage Info announces itself and finds other copies on the local
 network through four independent channels. Each runs on its own thread; any
@@ -46,63 +46,131 @@ others or the rest of the app, and its state is shown on the Machines tab.
 | mDNS | DNS-SD service `_stage-info._tcp.local.` | UDP 5353 |
 | mDNS (backup port) | same service, private multicast port | UDP 47353 |
 | Broadcast | JSON `hello`/`bye` datagrams | UDP 47474 and 47475 |
-| Direct | TCP details server, one query per connection | TCP 47474, else 47475, else any free port |
+| Direct | TCP details server, one request per connection | TCP 47474, else 47475, else any free port |
 
 Beacon and mDNS sockets use address/port reuse, so several programs (and several
-Stage Info copies) can share them. Text is UTF-8 JSON. Received values are
-validated and bounded: oversized or invalid messages are ignored.
+Stage Info copies) can share them. Text is UTF-8 JSON.
 
-**Identity** (in every message): `id` (1–32 ASCII letters, digits or `-`; stable
-per computer: FNV-1a 64-bit hash of the lowercased computer name and sorted
-Ethernet/Wi-Fi MAC addresses, as 16 hex digits), `name` (computer name, at most
-64 characters), `role` (as in the preferences; empty when not set), `version`
-(Stage Info version), `os` (`windows`, `linux`, `macos`…), `port` (details server
-TCP port, `0` while unavailable) and `addresses` (IP strings, most useful first,
-at most 32).
+### Versioning and phase
+
+Every message carries `app` (`"stage-info"`) and `protocol`, the **major**
+version (`2`). The identity also carries `minor` (`0` today) and `capabilities`.
+
+- A different major is incompatible: the machine is named, with its protocol,
+  in the "different Stage Info version" notice and is not interpreted further.
+  A details server answers a request of another major with its own identity only
+  (an `info` without snapshot), so the other side can name it too.
+- A higher minor, unknown capabilities, unknown fields, unknown message or
+  request types, and unknown enum values are always readable: whatever is not
+  understood is ignored.
+
+**Current phase: development.** Until the owner declares the protocol stable, a
+release may change it incompatibly when that gives a better design. Each break
+bumps `protocol`, is listed in the changelog and the release notes ("machines on
+older versions are shown as a different Stage Info version until updated"), and
+keeps the clear notice above. No compatibility shims are kept for
+development-phase versions. Protocol 1 (Stage Info 0.8.7–0.8.9) is such a
+version: it and protocol 2 see each other only in that notice.
+
+**Stable phase** (after the owner declares, for example, "protocol 2 is
+stable"): only additive, optional changes, signalled by a higher `minor` or a new
+capability. Anything else needs a new major protocol that is negotiated, while
+the previous one is still spoken for a documented overlap period.
+
+### Reading and writing rules
+
+Readers are tolerant. Only `app`, `protocol`, `type` and the machine `id` are
+required; without them a message is ignored. Every other field is optional and,
+when missing, means "unknown" (`null`, empty or `0` as listed below).
+
+- Unknown fields are ignored (wire types never deny unknown fields; the
+  preferences file above stays strict).
+- `kind` and `state` of adapters and `origin` of addresses map unknown values to
+  `other`/`unknown`. Other optional enums (`kind`, `scan_format`, `rotation` of
+  displays) read an unknown value as unknown (`null`).
+- A value of the wrong type or out of range is dropped on its own: an invalid
+  address (bad IP or prefix) or display is removed from its list, an invalid
+  refresh rate (zero numerator or denominator) becomes unknown. Lists keep at
+  most 256 items and text at most 256 characters (identity texts 64, the role
+  48), control characters removed.
+- Values present but not understood are counted; a machine with any shows
+  "Some details from this machine were not understood: newer version?" on its
+  card and in its details.
+
+Writers are conservative: a field never changes meaning (a new field is added
+instead), removed names are never reused, and units are in names or here
+(`speed_bps`, pixels, Hz fractions). Writers always send every field they know.
+
+### Identity
+
+In every `hello` and `info`: `id` (required; 1–32 ASCII letters, digits or `-`;
+stable per computer: FNV-1a 64-bit hash of the lowercased computer name and
+sorted Ethernet/Wi-Fi MAC addresses, as 16 hex digits), `name` (computer name,
+at most 64 characters; "Unnamed computer" when empty), `role` (as in the
+preferences; empty when not set), `version` (Stage Info version), `os`
+(`windows`, `linux`, `macos`…), `port` (details server TCP port, `0` while
+unavailable or unknown), `addresses` (IP strings, most useful first, at most
+32), `minor` (integer) and `capabilities` (at most 32 names of 1–32 lowercase
+letters, digits or `-`; others are ignored). A capability says the machine
+offers an optional feature *now*; requests for it are only sent to machines that
+list it. No capability is defined in minor 0.
+
+### Beacon and mDNS
 
 **Beacon datagrams** (at most 1200 bytes) are sent every 2 s to
 255.255.255.255, each adapter's directed broadcast address and every IPv4
-manual machine, on each beacon port. [`hello`](examples/stage-info-hello-v1.json) is
-`{"type":"hello","app":"stage-info","protocol":1, …identity}`; trailing
-`addresses` are dropped to fit. When sharing stops,
-`{"type":"bye","app":"stage-info","protocol":1,"id":…}` marks the machine offline
-at once.
+manual machine, on each beacon port. [`hello`](examples/stage-info-hello-v2.json)
+is `{"type":"hello","app":"stage-info","protocol":2, …identity}`; trailing
+`addresses`, then trailing `capabilities`, are dropped to fit. When sharing
+stops, `{"type":"bye","app":"stage-info","protocol":2,"id":…}` marks the machine
+offline at once. Datagrams of any other `type` are ignored.
 
-**mDNS.** The service instance carries TXT keys `app`, `protocol`, `id`, `name`,
-`role`, `version` and `os`; the SRV port is the details server port. It is
-re-registered when the role, addresses or port change.
+**mDNS.** The service instance carries TXT keys `app`, `protocol`, `minor`, `id`,
+`name`, `role`, `version`, `os` and `caps` (capabilities, comma-separated, at
+most 200 bytes); the SRV port is the details server port and the address records
+give `addresses`. These keys come from the same definition as the JSON identity.
+It is re-registered when the role, addresses, capabilities or port change.
 
-**Details.** A client connects to the details port, sends
-`{"app":"stage-info","protocol":1,"type":"query"}` and a newline, and reads one
-newline-terminated [`Info`](examples/stage-info-info-v1.json) object (at most
-512 KiB) before the server closes: `app`, `protocol`, the identity fields, and
-`snapshot`, the machine's latest live reading or `null` before the first one (or
-if it would exceed the limit). Demo data is never shared. The snapshot holds
-`computer`, `networks`, `displays` and `notes`; each section is `{"Ok":[…]}` or
-`{"Err":"reason"}`. Its fields mirror the window: addresses carry `ip`, `prefix`
-(0–32 IPv4, 0–128 IPv6), `origin` (`manual`, `dhcp`, `link_local`,
-`router_advertisement`, `other`) and `conflict`; speeds are bits per second;
-displays carry `desktop`/`signal` as `[width, height]` pixels, `position`, and
-`refresh_rate` as an exact `numerator`/`denominator` (non-zero) fraction in Hz.
-Unknown values are `null`.
+### Details server
+
+A client connects to the details port, sends one newline-terminated request
+line (at most 4096 bytes) `{"app":"stage-info","protocol":2,"type":…, …}` and
+reads one newline-terminated reply (at most 512 KiB) before the server closes.
+
+- `query` is answered with an [`info`](examples/stage-info-info-v2.json):
+  `type` `"info"`, `app`, `protocol`, the identity fields, and `snapshot`, the
+  machine's latest live reading or `null` before the first one (or if it would
+  exceed the limit). Demo data is never shared.
+- Any request type the server does not handle is answered with
+  `{"app":"stage-info","protocol":2,"type":"unsupported","request":"<type>"}`,
+  never by dropping the connection silently.
+
+The snapshot holds `computer`, `networks`, `displays` and `notes`. Each section
+is `{"status":"ok","items":[…]}` or `{"status":"unavailable","reason":"…"}`; a
+missing section means the machine did not report it, and any other `status`
+reads as unavailable ("not understood"), leaving room for a third state.
+Addresses carry `ip`, `prefix` (0–32 IPv4, 0–128 IPv6), `origin` (`manual`,
+`dhcp`, `link_local`, `router_advertisement`, `other`) and `conflict`; adapters
+carry `name`, `description`, `kind` (`ethernet`, `wi_fi`, `cellular`, `tunnel`,
+`virtual`, `other`), `state` (`up`, `down`, `unknown`), `mac`, `dhcp`,
+`gateways`, `dns`, `speed_bps` (bits per second) and `addresses`; displays carry
+`desktop`/`signal` as `[width, height]` pixels, `position` as `[x, y]`, and
+`refresh_rate` as an exact `numerator`/`denominator` (non-zero) fraction in Hz,
+plus the other fields of the example. Unknown values are `null`.
+
+### Checks and status
 
 Machines are checked every 5 s (3 s while their details window is open, 20 s
 when broadcasts arrive and details are known, 60 s after `bye`); manual machines
 every 5 s on their port, or on both default ports when none is given.
 
-**Status.** A machine heard by broadcast or a direct answer within 8 s is
-*Online*; listed only by mDNS, *Listed, not answering*; silent for up to 30 s,
-*Not responding*; then, or after `bye`, *Offline*. Its last details stay readable.
-
-**Compatibility.** The protocol is in its **development phase**: a release may
-change it incompatibly, with a new protocol number and a note in the release
-notes, until it is declared stable (see
-[the planned redesign](../stage-info/tasks/protocol-compatibility.md)). Messages
-with another `app` are ignored. A different
-`protocol` number is incompatible: the machine is named in a notice, never
-interpreted. Additive optional fields may appear within protocol 1 and must be
-ignored by readers; anything else needs a new protocol number. Like the text
+A machine heard by broadcast or a direct answer within 8 s is *Online*; listed
+only by mDNS, *Listed, not answering*; silent for up to 30 s, *Not responding*;
+then, or after `bye`, *Offline*. Its last details stay readable. Like the text
 summary, the snapshot is not a file export or import format.
+
+The [protocol 1 examples](examples/stage-info-info-v1.json) are kept to test
+that a protocol 1 peer produces the incompatibility notice, not a crash.
 
 ## Clipboard values
 
