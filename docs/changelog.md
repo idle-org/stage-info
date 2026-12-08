@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Editing the machine role offers the roles used before on this computer (each
+  with **×** to remove, e.g. a typo) and common presets (PowerPoint Main, PC
+  Video 1, Timer…). Saved as `recent_roles` in preferences **v3**; v1/v2 files
+  migrate, but 0.8.9 and older cannot read v3 files.
 - Machines tab: each card now lists the machine's connected adapters with
   IPv4 address and prefix, and every output's size and refresh rate, with
   desktop/signal differences in amber (from its last shared reading).

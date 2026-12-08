@@ -148,6 +148,7 @@ impl App {
     fn set_role(&mut self, role: &str) {
         let role = clean_role(role);
         self.config.role = role.clone();
+        self.config.remember_role(&role);
         if let Some(discovery) = &self.discovery {
             discovery.set_role(&role);
         }
@@ -458,6 +459,8 @@ impl App {
     fn role_block(&mut self, ui: &mut egui::Ui) {
         let mut save = None;
         let mut cancel = false;
+        let mut forget = None;
+        let recent = self.config.recent_roles.clone();
         if let Some(edit) = &mut self.role_edit {
             egui::Frame::new()
                 .fill(SELECTED.gamma_multiply(0.6))
@@ -496,6 +499,9 @@ impl App {
                             cancel = true;
                         }
                     });
+                    if let Some(role) = role_suggestions(ui, &recent, &mut forget) {
+                        *edit = role;
+                    }
                 });
         } else if self.config.role.is_empty() {
             let clicked = egui::Frame::new()
@@ -558,6 +564,10 @@ impl App {
             if clicked {
                 self.role_edit = Some(role);
             }
+        }
+        if let Some(role) = forget {
+            self.config.forget_role(&role);
+            self.save_config();
         }
         if let Some(role) = save {
             self.role_edit = None;
@@ -1419,6 +1429,58 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.shutdown();
     }
+}
+
+/// Previous roles of this computer (each removable) and common presets, as
+/// clickable chips. Returns the role clicked; a removal goes into `forget`.
+fn role_suggestions(
+    ui: &mut egui::Ui,
+    recent: &[String],
+    forget: &mut Option<String>,
+) -> Option<String> {
+    let mut picked = None;
+    if !recent.is_empty() {
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new("Used on this computer")
+                .size(11.0)
+                .color(MUTED),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for role in recent {
+                ui.group(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if ui
+                        .small_button(role)
+                        .on_hover_text("Use this role")
+                        .clicked()
+                    {
+                        picked = Some(role.clone());
+                    }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text("Remove from this list (e.g. a typo)")
+                        .clicked()
+                    {
+                        *forget = Some(role.clone());
+                    }
+                });
+            }
+        });
+    }
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("Suggestions").size(11.0).color(MUTED));
+    ui.horizontal_wrapped(|ui| {
+        for preset in crate::config::PRESET_ROLES.iter().copied() {
+            if recent.iter().any(|r| r.eq_ignore_ascii_case(preset)) {
+                continue;
+            }
+            if ui.small_button(preset).clicked() {
+                picked = Some(preset.to_string());
+            }
+        }
+    });
+    picked
 }
 
 #[cfg(test)]

@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "start_tab": "overview",
+  "role": "PowerPoint Main",
+  "sharing": true,
+  "manual_peers": [
+    "192.0.2.21",
+    "198.51.100.7:47475"
+  ],
+  "recent_roles": [
+    "PowerPoint Main",
+    "PC Video 1"
+  ]
+}

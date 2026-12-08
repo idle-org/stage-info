@@ -50,7 +50,10 @@ impl App {
         self.tab = Tab::Overview;
         match SCENES[index] {
             "02-role-not-set" => self.config.role.clear(),
-            "03-role-edit" => self.role_edit = Some("PC Video 1".into()),
+            "03-role-edit" => {
+                self.role_edit = Some("PC Video 1".into());
+                self.config.recent_roles = vec!["PC Video 1".into(), "PC Vdeo 1".into()];
+            }
             "04-network" => self.tab = Tab::Network,
             "05-network-disconnected" => {
                 self.tab = Tab::Network;

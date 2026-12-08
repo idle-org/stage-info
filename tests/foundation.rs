@@ -194,13 +194,24 @@ fn versioned_config_contract() {
     let example = include_str!("../../../docs/interfaces/examples/stage-info-v1.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.start_tab, Tab::Overview);
-    assert_eq!(config.version, 2);
+    assert_eq!(config.version, 3);
     assert_eq!(config.role, "");
     assert!(config.sharing);
     assert!(config.manual_peers.is_empty());
 
+    // v2 files migrate unchanged, without recent roles.
     let example = include_str!("../../../docs/interfaces/examples/stage-info-v2.json");
     let config = Config::parse(example).unwrap();
+    assert_eq!(
+        (config.version, config.role.as_str()),
+        (3, "PowerPoint Main")
+    );
+    assert!(config.recent_roles.is_empty());
+    assert!(Config::parse(r#"{"version":2,"recent_roles":["A"]}"#).is_err());
+
+    let example = include_str!("../../../docs/interfaces/examples/stage-info-v3.json");
+    let config = Config::parse(example).unwrap();
+    assert_eq!(config.recent_roles, ["PowerPoint Main", "PC Video 1"]);
     assert_eq!(config.role, "PowerPoint Main");
     assert_eq!(config.manual_peers, ["192.0.2.21", "198.51.100.7:47475"]);
     assert_eq!(
@@ -208,9 +219,9 @@ fn versioned_config_contract() {
         config
     );
     assert!(
-        Config::parse(r#"{"version":3,"new_field":true}"#)
+        Config::parse(r#"{"version":4,"new_field":true}"#)
             .unwrap_err()
-            .contains("Unsupported config version 3")
+            .contains("Unsupported config version 4")
     );
     assert_eq!(
         Config::parse(r#"{"version":2,"role":"  Timer \t"}"#)
@@ -232,10 +243,35 @@ fn versioned_config_contract() {
         r#"{"version":2,"typo":true}"#,
         r#"{"version":2,"manual_peers":["not an ip"]}"#,
         r#"{"version":2,"sharing":"yes"}"#,
+        r#"{"version":3,"recent_roles":"Timer"}"#,
         "{",
     ] {
         assert!(Config::parse(invalid).is_err(), "{invalid}");
     }
+    let too_many = format!(
+        r#"{{"version":3,"recent_roles":[{}]}}"#,
+        vec!["\"R\""; 13].join(",")
+    );
+    assert!(Config::parse(&too_many).is_err());
+    let long_recent = format!(r#"{{"version":3,"recent_roles":["{}"]}}"#, "R".repeat(49));
+    assert!(Config::parse(&long_recent).is_err());
+    // Recent roles are cleaned and de-duplicated, most recent first.
+    let mut config =
+        Config::parse(r#"{"version":3,"recent_roles":[" Timer ","timer","A"]}"#).unwrap();
+    assert_eq!(config.recent_roles, ["Timer", "A"]);
+    config.remember_role("A");
+    config.remember_role("  ");
+    assert_eq!(config.recent_roles, ["A", "Timer"]);
+    config.forget_role("timer");
+    assert_eq!(config.recent_roles, ["A"]);
+    for i in 0..20 {
+        config.remember_role(&format!("Role {i}"));
+    }
+    assert_eq!(
+        config.recent_roles.len(),
+        stage_info::config::RECENT_ROLES_MAX
+    );
+    assert_eq!(config.recent_roles[0], "Role 19");
     let long_role = format!(r#"{{"version":2,"role":"{}"}}"#, "R".repeat(49));
     assert!(Config::parse(&long_role).is_err());
     assert_eq!(
@@ -250,7 +286,7 @@ fn versioned_config_contract() {
 }
 
 #[test]
-fn explicit_saves_write_version_2_and_replace_atomically() {
+fn explicit_saves_write_version_3_and_replace_atomically() {
     let dir = std::env::temp_dir().join(format!("stage-info-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("stage-info.json");
@@ -260,7 +296,7 @@ fn explicit_saves_write_version_2_and_replace_atomically() {
     config.manual_peers.push("10.0.0.9".into());
     config.save(&path).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("\"version\": 2") && saved.contains("PC Video 1"));
+    assert!(saved.contains("\"version\": 3") && saved.contains("PC Video 1"));
     let reloaded = Config::load(&path, true).unwrap();
     assert_eq!(reloaded.start_tab, Tab::Displays);
     assert_eq!(reloaded, config);

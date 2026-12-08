@@ -5,11 +5,30 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-pub const CURRENT_VERSION: u32 = 2;
+pub const CURRENT_VERSION: u32 = 3;
 /// Longest machine role, in characters.
 pub const ROLE_MAX_CHARS: usize = 48;
 /// Most manually added machines kept in the file.
 pub const MANUAL_PEERS_MAX: usize = 64;
+/// Most previous roles remembered for this computer.
+pub const RECENT_ROLES_MAX: usize = 12;
+/// Common roles offered as one-click suggestions when editing the role.
+pub const PRESET_ROLES: &[&str] = &[
+    "PowerPoint Main",
+    "PowerPoint Backup",
+    "PC Video 1",
+    "PC Video 2",
+    "Playback Main",
+    "Playback Backup",
+    "Confidence Monitor",
+    "Timer",
+    "Show Control",
+    "Graphics",
+    "Stream",
+    "Recording",
+    "Audio",
+    "Lighting",
+];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +59,9 @@ pub struct Config {
     /// Addresses (`ip` or `ip:port`) checked directly in addition to discovery.
     #[serde(default)]
     pub manual_peers: Vec<String>,
+    /// Roles previously saved on this computer, most recent first.
+    #[serde(default)]
+    pub recent_roles: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +81,7 @@ impl Default for Config {
             role: String::new(),
             sharing: true,
             manual_peers: Vec::new(),
+            recent_roles: Vec::new(),
         }
     }
 }
@@ -92,10 +115,17 @@ impl Config {
                     ..Self::default()
                 }
             }
-            Some(2) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
+            Some(2) => {
+                // v2 → v3 migration: identical fields, without recent roles.
+                if value.get("recent_roles").is_some() {
+                    return Err("recent_roles needs config version 3".into());
+                }
+                serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?
+            }
+            Some(3) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
             Some(version) => {
                 return Err(format!(
-                    "Unsupported config version {version}; expected 1 or {CURRENT_VERSION}"
+                    "Unsupported config version {version}; expected 1 to {CURRENT_VERSION}"
                 ));
             }
             None => return Err("Config needs an integer version field".into()),
@@ -110,9 +140,38 @@ impl Config {
             crate::discovery::parse_manual_address(peer)
                 .map_err(|e| format!("manual_peers entry {peer:?}: {e}"))?;
         }
+        if config.recent_roles.len() > RECENT_ROLES_MAX {
+            return Err(format!("more than {RECENT_ROLES_MAX} recent_roles"));
+        }
+        for role in &config.recent_roles {
+            if role.chars().count() > ROLE_MAX_CHARS {
+                return Err(format!("recent_roles entry {role:?} is too long"));
+            }
+        }
         config.role = clean_role(&config.role);
+        let recent = std::mem::take(&mut config.recent_roles);
+        for role in recent.iter().rev() {
+            config.remember_role(role);
+        }
         config.version = CURRENT_VERSION;
         Ok(config)
+    }
+
+    /// Put a role first in the recent list (case-insensitive duplicates removed).
+    pub fn remember_role(&mut self, role: &str) {
+        let role = clean_role(role);
+        if role.is_empty() {
+            return;
+        }
+        self.forget_role(&role);
+        self.recent_roles.insert(0, role);
+        self.recent_roles.truncate(RECENT_ROLES_MAX);
+    }
+
+    /// Remove a role from the recent list, e.g. one saved with a typo.
+    pub fn forget_role(&mut self, role: &str) {
+        self.recent_roles
+            .retain(|r| !r.eq_ignore_ascii_case(role.trim()));
     }
 
     /// Missing implicit config uses defaults; an explicitly selected file must exist.

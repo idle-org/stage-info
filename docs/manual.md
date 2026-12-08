@@ -15,7 +15,9 @@ in `stage-info.json` beside the program.
 
 The first time, an amber box asks what the computer does. Click **Set machine
 role**, type a short name such as *PowerPoint Main*, *PC Video 1* or *Timer*, and
-press Enter (Esc cancels).
+press Enter (Esc cancels). Below the field, click a role used before on this
+computer or a common suggestion to fill it in; **×** removes a previous role
+from the list, for example one saved with a typo.
 
 ![Machine role not set](images/02-role-not-set.png)
 
@@ -118,7 +120,7 @@ window and is not listed in `--help`. To retake every screenshot:
 
 ```sh
 mkdir -p /tmp/stage-info-shots
-printf '{"version":2,"sharing":false}\n' > /tmp/stage-info-shots/config.json
+printf '{"version":3,"sharing":false}\n' > /tmp/stage-info-shots/config.json
 cargo run --locked -p stage-info -- --demo-data \
   --config /tmp/stage-info-shots/config.json --capture /tmp/stage-info-shots
 for f in /tmp/stage-info-shots/*.ppm; do magick "$f" "docs/stage-info/images/$(basename "${f%.ppm}").png"; done

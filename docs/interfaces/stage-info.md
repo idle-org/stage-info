@@ -1,30 +1,34 @@
-# Stage Info preferences v2
+# Stage Info preferences v3
 
 Optional UTF-8 JSON object, named `stage-info.json` beside the executable, or read
 from the exact `--config PATH` (relative paths resolve against the working directory).
-The canonical [v2 example](examples/stage-info-v2.json) and [v1
-example](examples/stage-info-v1.json) are exercised by Rust tests.
+The canonical [v3 example](examples/stage-info-v3.json), [v2
+example](examples/stage-info-v2.json) and [v1 example](examples/stage-info-v1.json)
+are exercised by Rust tests.
 
 | Field | Type | Meaning/default |
 | --- | --- | --- |
-| `version` | Required integer | `2`; `1` is migrated (below); any other value is rejected before interpreting fields |
+| `version` | Required integer | `3`; `1` and `2` are migrated (below); any other value is rejected before interpreting fields |
 | `start_tab` | Optional string enum | `overview` (default), `network`, `displays` or `machines` |
 | `role` | Optional string | Machine role, e.g. `PowerPoint Main`; default empty (not set). At most 48 characters; control characters are removed and surrounding whitespace trimmed |
 | `sharing` | Optional boolean | Announce this computer and find other machines; default `true` |
 | `manual_peers` | Optional array of strings | Machines to check directly: `IP` or `IP:port` (IPv6 with port as `[addr]:port`; port 1–65535); at most 64; default empty |
+| `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 only |
 
 Unknown fields, invalid enum values or entries, an over-long role, malformed JSON
 and missing versions are errors. A missing implicit file means defaults; a missing
 explicit file is an error. Read or validation errors are shown in the GUI, which
 opens with defaults and then never writes that file, so the original can be fixed.
 
-**Migration.** A v1 file (`version` and optional `start_tab` among `overview`,
+**Migration.** A v2 file has the same fields without `recent_roles` (rejected
+there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
 `network`, `displays`) is read as v2 with the new fields at their defaults. It is
-rewritten as v2 only when the user saves a change. v2 files are not readable by
-Stage Info 0.8.7 and earlier, which report an unsupported version.
+rewritten as v3 only when the user saves a change. v3 files are not readable by
+Stage Info 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
+an unsupported version.
 
-**Saving.** Setting the role, switching sharing, and adding or removing a manual
-machine save immediately: pretty-printed v2 JSON with every field, written to
+**Saving.** Setting the role, removing a recent role, switching sharing, and
+adding or removing a manual machine save immediately: pretty-printed v3 JSON with every field, written to
 `<name>.json.tmp` and renamed over the file. A failed save leaves the old file in
 place, keeps the change for the session and shows a notice. Tab changes are not
 saved. Serialization preserves field values, but not whitespace, key order or
