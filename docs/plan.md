@@ -112,6 +112,13 @@ coverage. Native code copies values into plain records in `platform/classify.rs`
 recorded Windows adapter and display-path fixtures exercise the translation on
 every host. Mocked data alone cannot validate actual Windows signal timing.
 
+## Planned: remote IP change with rollback
+
+Requested by the owner; not built. The specification, including the boundary
+change it needs (local consent, elevation, target-driven rollback, journal),
+is in [tasks/remote-ip-change.md](tasks/remote-ip-change.md). Until it is built
+and validated, everything above stays as stated.
+
 ## Desktop matching validation
 
 Pure parts (target size in desktop orientation, eligibility, result-code

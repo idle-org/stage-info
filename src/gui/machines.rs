@@ -29,8 +29,64 @@ struct Row {
     status: PeerStatus,
     channels: Vec<Channel>,
     last_seen: Option<Duration>,
-    has_details: bool,
+    /// Short summaries of the last shared reading; `None` until one arrives.
+    summary: Option<Summary>,
     details_error: Option<String>,
+}
+
+/// What a machine card shows from the machine's shared reading.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Summary {
+    /// `adapter: 192.0.2.10/24` for connected adapters with IPv4.
+    networks: Vec<String>,
+    /// One line per output, and whether its desktop and signal differ.
+    displays: Vec<(String, bool)>,
+    /// Why a section is missing there, e.g. "Displays unavailable: …".
+    notes: Vec<String>,
+}
+
+fn summarize(snapshot: &Snapshot) -> Summary {
+    let mut summary = Summary::default();
+    match &snapshot.networks {
+        Ok(networks) => {
+            for network in networks.iter().filter(|n| n.is_prominent()) {
+                let addresses: Vec<String> = network
+                    .ipv4()
+                    .map(|a| format!("{}/{}", a.ip, a.prefix()))
+                    .collect();
+                if !addresses.is_empty() {
+                    summary
+                        .networks
+                        .push(format!("{}: {}", network.name, addresses.join(", ")));
+                }
+            }
+        }
+        Err(error) => summary.notes.push(format!("Network unavailable: {error}")),
+    }
+    match &snapshot.displays {
+        Ok(displays) => {
+            for display in displays {
+                let mut line = format!("{}: ", display.name);
+                match (display.desktop, display.signal) {
+                    (Some(desktop), Some(signal)) if display.differs() => {
+                        line.push_str(&format!("desktop {desktop}, signal {signal}"));
+                    }
+                    (_, Some(signal)) => line.push_str(&signal.to_string()),
+                    (Some(desktop), None) => line.push_str(&format!("desktop {desktop}")),
+                    (None, None) => line.push_str("size unavailable"),
+                }
+                if let Some(timing) = display.timing_label() {
+                    line.push_str(&format!(" · {timing}"));
+                }
+                summary.displays.push((line, display.differs()));
+            }
+            if displays.is_empty() {
+                summary.displays.push(("No active displays".into(), false));
+            }
+        }
+        Err(error) => summary.notes.push(format!("Displays unavailable: {error}")),
+    }
+    summary
 }
 
 impl Row {
@@ -75,7 +131,7 @@ fn demo_rows() -> Vec<Row> {
             vec![]
         },
         last_seen: Some(Duration::from_secs(seen)),
-        has_details: true,
+        summary: Some(summarize(&model::demo())),
         details_error: (status != PeerStatus::Online)
             .then(|| "no answer (offline, or blocked by a firewall)".into()),
     };
@@ -134,7 +190,7 @@ impl App {
                 status: peer.status(now),
                 channels: peer.recent_channels(now),
                 last_seen: peer.last_seen().map(|at| now.saturating_duration_since(at)),
-                has_details: peer.details.is_some(),
+                summary: peer.details.as_ref().map(summarize),
                 details_error: peer.details_error.clone(),
             })
             .collect()
@@ -555,11 +611,48 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                 .take(3)
                 .map(ToString::to_string)
                 .collect();
-            if !ips.is_empty() {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(ips.join("   ")).size(17.0).strong())
+            match &row.summary {
+                Some(summary) if !summary.networks.is_empty() => {
+                    for line in &summary.networks {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(line).size(15.0).strong())
+                                .selectable(true),
+                        );
+                    }
+                }
+                _ if !ips.is_empty() => {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(ips.join("   ")).size(17.0).strong(),
+                        )
                         .selectable(true),
-                );
+                    );
+                }
+                _ => {}
+            }
+            if let Some(summary) = &row.summary {
+                for (line, differs) in &summary.displays {
+                    let text = egui::RichText::new(line).size(14.0);
+                    ui.add(
+                        egui::Label::new(if *differs { text.color(WARNING) } else { text })
+                            .selectable(true),
+                    )
+                    .on_hover_text(if *differs {
+                        "Desktop and output signal sizes differ: the graphics driver scales the picture"
+                    } else {
+                        "Output size and refresh rate"
+                    });
+                }
+                for note in &summary.notes {
+                    ui.label(egui::RichText::new(note).size(12.0).color(WARNING));
+                }
+                if dim {
+                    ui.label(
+                        egui::RichText::new("Last values received; not current.")
+                            .size(12.0)
+                            .color(MUTED),
+                    );
+                }
             }
             let seen = match row.status {
                 PeerStatus::Online | PeerStatus::ListedOnly => {
@@ -584,7 +677,7 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                 && let Some(error) = &row.details_error
             {
                 ui.label(egui::RichText::new(error).size(12.0).color(MUTED));
-            } else if !row.has_details {
+            } else if row.summary.is_none() {
                 ui.label(
                     egui::RichText::new("Full details not received yet (checked directly every few seconds).")
                         .size(12.0)
@@ -727,6 +820,33 @@ mod tests {
         assert_eq!(unnamed.title(), "EXAMPLE-SPARE");
         assert_eq!(rows[0].title(), "PowerPoint Main");
         assert_eq!(rows[0].first_ip().as_deref(), Some("192.0.2.11"));
-        assert!(rows.iter().all(|r| r.has_details));
+        assert!(rows.iter().all(|r| r.summary.is_some()));
+    }
+
+    #[test]
+    fn summaries_show_addresses_with_prefix_and_flag_scaled_outputs() {
+        let summary = summarize(&model::demo());
+        assert!(summary.networks[0].ends_with(": 192.0.2.10/24, 198.51.100.42/24"));
+        // Disconnected adapters are left out of the card.
+        assert!(
+            summary
+                .networks
+                .iter()
+                .all(|line| !line.contains("unplugged"))
+        );
+        let (first, differs) = &summary.displays[0];
+        assert!(differs);
+        assert!(first.contains("desktop 1920 × 1080, signal 3840 × 2160 · 59.94 Hz"));
+        assert!(!summary.displays[1].1);
+        assert!(summary.notes.is_empty());
+
+        let mut broken = model::demo();
+        broken.displays = Err("no display API".into());
+        broken.networks = Ok(vec![]);
+        let summary = summarize(&broken);
+        assert!(summary.networks.is_empty());
+        assert_eq!(summary.notes, ["Displays unavailable: no display API"]);
+        broken.displays = Ok(vec![]);
+        assert_eq!(summarize(&broken).displays[0].0, "No active displays");
     }
 }

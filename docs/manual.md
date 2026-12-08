@@ -73,7 +73,9 @@ the desktop grows: adjust Windows scaling if needed.
 ![Machines tab](images/07-machines.png)
 
 Every computer running Stage Info on the same network appears automatically,
-named by its role. The status tells you whether it answers now:
+named by its role, with its addresses (adapter, IP and prefix) and every
+display's size and refresh rate; amber marks a desktop scaled to a different
+signal size. The status tells you whether it answers now:
 
 | Status | Meaning |
 | --- | --- |

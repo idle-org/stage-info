@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- No changes yet.
+- Machines tab: each card now lists the machine's connected adapters with
+  IPv4 address and prefix, and every output's size and refresh rate, with
+  desktop/signal differences in amber (from its last shared reading).
+- Planned: requesting an IP address change with automatic rollback is specified
+  in [tasks/remote-ip-change.md](tasks/remote-ip-change.md) for a later session.
 
 ## v0.8.9 — 2026-12-08
 
