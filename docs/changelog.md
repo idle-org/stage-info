@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- No changes yet.
+
+## v0.8.9 — 2026-12-08
+
 - Example data now needs the unlisted `--demo-data` option (was `--demo`) and the
   in-window "Demo data" checkbox is gone, so crews cannot mistake it for live
   values. With `--capture DIR` it saves a screenshot of every scene for the
