@@ -7,6 +7,9 @@
   desktop/signal differences in amber (from its last shared reading).
 - Planned: requesting an IP address change with automatic rollback is specified
   in [tasks/remote-ip-change.md](tasks/remote-ip-change.md) for a later session.
+- Planned: running show applications (PowerPoint, PowerPoint Video Monitor,
+  MPC-HC, VLC, vMix, QLab…) with launch/relaunch, specified in
+  [tasks/show-applications.md](tasks/show-applications.md).
 
 ## v0.8.9 — 2026-12-08
 

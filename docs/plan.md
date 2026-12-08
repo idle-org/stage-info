@@ -112,12 +112,17 @@ coverage. Native code copies values into plain records in `platform/classify.rs`
 recorded Windows adapter and display-path fixtures exercise the translation on
 every host. Mocked data alone cannot validate actual Windows signal timing.
 
-## Planned: remote IP change with rollback
+## Planned work (specified, not built)
 
-Requested by the owner; not built. The specification, including the boundary
-change it needs (local consent, elevation, target-driven rollback, journal),
-is in [tasks/remote-ip-change.md](tasks/remote-ip-change.md). Until it is built
-and validated, everything above stays as stated.
+Requested by the owner. Each specification includes the boundary change it
+needs; until it is built and validated, everything above stays as stated.
+
+- [Remote IP change with rollback](tasks/remote-ip-change.md): local consent,
+  elevation, target-driven rollback and a journal.
+- [Show applications](tasks/show-applications.md): a fixed catalog of show
+  software (PowerPoint, PowerPoint Video Monitor, MPC-HC, VLC, vMix, QLab…,
+  aligned with Config Central), shared per machine, with launch and relaunch
+  for allow-listed entries, mainly PowerPoint Video Monitor.
 
 ## Desktop matching validation
 
