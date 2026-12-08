@@ -10,6 +10,10 @@
 - Planned: running show applications (PowerPoint, PowerPoint Video Monitor,
   MPC-HC, VLC, vMix, QLab…) with launch/relaunch, specified in
   [tasks/show-applications.md](tasks/show-applications.md).
+- Planned: a tolerant, versioned discovery protocol where missing or unknown
+  information never breaks a peer, specified in
+  [tasks/protocol-compatibility.md](tasks/protocol-compatibility.md). Until it is
+  declared stable, releases may still break compatibility.
 
 ## v0.8.9 — 2026-12-08
 

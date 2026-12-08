@@ -123,6 +123,10 @@ needs; until it is built and validated, everything above stays as stated.
   software (PowerPoint, PowerPoint Video Monitor, MPC-HC, VLC, vMix, QLab…,
   aligned with Config Central), shared per machine, with launch and relaunch
   for allow-listed entries, mainly PowerPoint Video Monitor.
+- [Protocol compatibility](tasks/protocol-compatibility.md): tolerant readers,
+  capabilities and versioning. The protocol is in its development phase: a
+  release may break compatibility (with a protocol bump and a clear notice)
+  until the owner declares it stable; after that, only additive changes.
 
 ## Desktop matching validation
 

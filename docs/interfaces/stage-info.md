@@ -94,7 +94,11 @@ every 5 s on their port, or on both default ports when none is given.
 *Online*; listed only by mDNS, *Listed, not answering*; silent for up to 30 s,
 *Not responding*; then, or after `bye`, *Offline*. Its last details stay readable.
 
-**Compatibility.** Messages with another `app` are ignored. A different
+**Compatibility.** The protocol is in its **development phase**: a release may
+change it incompatibly, with a new protocol number and a note in the release
+notes, until it is declared stable (see
+[the planned redesign](../stage-info/tasks/protocol-compatibility.md)). Messages
+with another `app` are ignored. A different
 `protocol` number is incompatible: the machine is named in a notice, never
 interpreted. Additive optional fields may appear within protocol 1 and must be
 ignored by readers; anything else needs a new protocol number. Like the text
