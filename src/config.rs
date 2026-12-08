@@ -62,6 +62,13 @@ pub struct Config {
     /// Roles previously saved on this computer, most recent first.
     #[serde(default)]
     pub recent_roles: Vec<String>,
+    /// Let other machines ask (with consent here) to launch or relaunch
+    /// PowerPoint Video Monitor. Windows only; off by default.
+    #[serde(default)]
+    pub allow_remote_launch: bool,
+    /// Share what show applications have open (e.g. the presentation name).
+    #[serde(default)]
+    pub share_app_titles: bool,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +89,8 @@ impl Default for Config {
             sharing: true,
             manual_peers: Vec::new(),
             recent_roles: Vec::new(),
+            allow_remote_launch: false,
+            share_app_titles: false,
         }
     }
 }
@@ -117,8 +126,10 @@ impl Config {
             }
             Some(2) => {
                 // v2 → v3 migration: identical fields, without recent roles.
-                if value.get("recent_roles").is_some() {
-                    return Err("recent_roles needs config version 3".into());
+                for field in ["recent_roles", "allow_remote_launch", "share_app_titles"] {
+                    if value.get(field).is_some() {
+                        return Err(format!("{field} needs config version 3"));
+                    }
                 }
                 serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?
             }

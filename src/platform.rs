@@ -4,6 +4,7 @@
 //! display failure cannot hide working network information, and vice versa.
 use crate::model::Snapshot;
 
+pub mod apps;
 pub mod classify;
 pub mod display_mode;
 
@@ -18,6 +19,12 @@ mod windows;
 
 /// Read everything once. Blocking: call it off the UI thread.
 pub fn collect() -> Snapshot {
+    let mut snapshot = collect_system();
+    snapshot.applications = apps::collect();
+    snapshot
+}
+
+fn collect_system() -> Snapshot {
     #[cfg(windows)]
     {
         windows::collect()
@@ -39,6 +46,7 @@ pub fn collect() -> Snapshot {
                 "Display signal collection is not implemented yet on {}.",
                 std::env::consts::OS
             )),
+            applications: Ok(Vec::new()),
             notes: Vec::new(),
         }
     }
@@ -51,7 +59,8 @@ pub fn collect() -> Snapshot {
         Snapshot {
             computer: None,
             networks: Err(missing.clone()),
-            displays: Err(missing),
+            displays: Err(missing.clone()),
+            applications: Err(missing),
             notes: Vec::new(),
         }
     }

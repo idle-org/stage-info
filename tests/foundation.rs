@@ -139,6 +139,7 @@ fn text_summary_lists_every_section_and_labels_demo() {
         computer: None,
         networks: Err("adapters unavailable".into()),
         displays: Ok(vec![]),
+        applications: Err("not detected".into()),
         notes: vec!["a note".into()],
     };
     let text = report::text(&failed, "", false);

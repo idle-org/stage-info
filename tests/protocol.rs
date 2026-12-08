@@ -304,3 +304,76 @@ fn discovery_reads_a_future_minor_peer_over_loopback() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     server.join().unwrap();
 }
+
+/// A remote launch request travels over TCP, waits for consent at the target,
+/// and its outcome can be polled; a machine without the capability refuses.
+#[test]
+fn remote_launch_request_needs_consent_over_loopback() {
+    use stage_info::discovery::{
+        Discovery, Identity, Ports, ask,
+        requests::{self, Outcome},
+    };
+    use std::time::{Duration, Instant};
+    let free_port = || {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let details = free_port();
+    let target = Discovery::start(
+        Identity {
+            id: "target".into(),
+            name: "TARGET".into(),
+            ..Identity::default()
+        },
+        &[],
+        Ports {
+            mdns: vec![],
+            beacon: vec![free_port()],
+            details: vec![details],
+        },
+    );
+    let address: std::net::SocketAddr = format!("127.0.0.1:{details}").parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while target.local().port != details {
+        assert!(Instant::now() < deadline, "details server never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let requester = Identity {
+        name: "REQ".into(),
+        role: "Timer".into(),
+        ..Identity::default()
+    };
+    let send = |id: &str| {
+        let line = requests::app_launch_line(id, "powerpoint-video-monitor", true, &requester);
+        Outcome::from_reply(&ask(&[address], &line).unwrap())
+    };
+    // Off by default: refused without bothering anyone.
+    assert!(send("r1").label().contains("turned off"));
+    assert!(target.state().inbox.pending.is_none());
+
+    target.set_capabilities(vec![requests::APP_LAUNCH.into()]);
+    assert_eq!(send("r2"), Outcome::WaitingConsent);
+    let question = target.state().inbox.pending.as_ref().unwrap().question();
+    assert!(question.starts_with("Timer (REQ, 127.0.0.1)"), "{question}");
+    assert!(send("r3").label().contains("another request"));
+    let accepted = target.state().inbox.decide(true).unwrap();
+    target
+        .state()
+        .inbox
+        .set(&accepted.id, Outcome::Done("started".into()));
+    let poll =
+        |id: &str| Outcome::from_reply(&ask(&[address], &requests::status_query_line(id)).unwrap());
+    assert_eq!(poll("r2"), Outcome::Done("started".into()));
+    assert!(matches!(poll("never"), Outcome::Unknown(_)));
+    // Unknown request types get a structured answer.
+    let future = stage_info::discovery::wire::request_line("teleport", serde_json::Map::new());
+    assert!(
+        Outcome::from_reply(&ask(&[address], &future).unwrap())
+            .label()
+            .contains("does not support")
+    );
+    target.stop();
+}

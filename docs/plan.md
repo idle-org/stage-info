@@ -13,8 +13,22 @@ see every show computer by its role. It never probes address ranges or other
 software; it only answers other Stage Info copies and checks addresses the user
 typed. It is optional (one switch), has no effect on local readings when any
 part fails, and shows each channel's health. Keep it redundant (mDNS on two
-ports, broadcast, direct TCP), unauthenticated and read-only: no remote control
-or remote changes, ever.
+ports, broadcast, direct TCP) and unauthenticated. It is read-only except for
+the consent-gated requests below.
+
+**Show applications** (built from [tasks/show-applications.md](tasks/show-applications.md)):
+a fixed, versioned catalog of show software in `platform/apps.rs`, reported
+read-only as presence, instance count and, for PowerPoint Video Monitor, its
+`/status` health. Not a task manager: no full process list, graphs or killing.
+Only PowerPoint Video Monitor may be launched or relaunched (owner's decision),
+Windows only: relaunch asks, sends `WM_CLOSE`, waits 10 s, and ends the process
+only after a second confirmation; status-only entries are never closed. Other
+machines may request it only when the target's off-by-default setting is on,
+and only after **local consent** on the target (30 s dialog, one request at a
+time, 5 s rate limit), because discovery has no authentication. Open file names
+(the followed presentation) are shared only with the opt-in setting. The
+consent/request mechanism (`discovery/requests.rs`) is the one the remote IP
+change must reuse.
 
 Configuration mutations are deliberately outside the current application. Windows
 exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page)
@@ -119,10 +133,20 @@ needs; until it is built and validated, everything above stays as stated.
 
 - [Remote IP change with rollback](tasks/remote-ip-change.md): local consent,
   elevation, target-driven rollback and a journal.
-- [Show applications](tasks/show-applications.md): a fixed catalog of show
-  software (PowerPoint, PowerPoint Video Monitor, MPC-HC, VLC, vMix, QLab…,
-  aligned with Config Central), shared per machine, with launch and relaunch
-  for allow-listed entries, mainly PowerPoint Video Monitor.
+
+## Show applications validation
+
+Catalog matching, fixture process lists, health interpretation, bounds,
+serialization, the relaunch state machine (graceful close, timeout, second
+confirmation, protected entries) with a fake backend, and the consent request
+over loopback TCP are tested on every host. Windows clippy passed with the real
+Toolhelp/CreateProcessW/WM_CLOSE code; tests and `--print` ran under Wine,
+exercising the real process snapshot. Config Central (`../config-central`) was
+not available when the catalog was written: compare its profiles and add missing
+entries. Not yet checked on Windows hardware: launching and restarting
+PowerPoint Video Monitor (portable bundle and installed), a monitor that ignores
+`WM_CLOSE`, the remote consent flow between two PCs, and the executable names
+of vMix, Resolume Avenue and Companion 4/5 (only third-party sources).
 
 ## Discovery protocol policy
 

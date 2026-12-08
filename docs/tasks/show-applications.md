@@ -1,6 +1,6 @@
 # Task: show the show applications running on each machine, and launch or relaunch some
 
-Status: **not started**. Written 2026-12-08 for a separate agent session.
+Status: **built** 2026-12-08 (protocol 2 minor 1). Written 2026-12-08 for a separate agent session.
 Requested by the repository owner.
 
 ## Goal

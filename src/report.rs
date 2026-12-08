@@ -34,6 +34,30 @@ pub fn text(snapshot: &Snapshot, role: &str, demo: bool) -> String {
         Ok(displays) => displays.iter().for_each(|d| display(&mut out, displays, d)),
     }
 
+    out.push_str("\nAPPLICATIONS\n");
+    match &snapshot.applications {
+        Err(error) => {
+            let _ = writeln!(out, "  Unavailable: {error}");
+        }
+        Ok(apps) if apps.is_empty() => out.push_str("  No show applications running\n"),
+        Ok(apps) => {
+            for app in apps {
+                let mut line = format!("  {}", app.label());
+                if app.instances > 1 {
+                    let _ = write!(line, " ×{}", app.instances);
+                }
+                if let Some(detail) = &app.health_detail {
+                    let _ = write!(line, "  ({detail})");
+                }
+                if let Some(title) = &app.title {
+                    let _ = write!(line, "  — {title}");
+                }
+                out.push_str(&line);
+                out.push('\n');
+            }
+        }
+    }
+
     for note in &snapshot.notes {
         let _ = writeln!(out, "\nNote: {note}");
     }

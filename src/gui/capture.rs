@@ -8,7 +8,7 @@ use eframe::egui;
 use std::{io::Write as _, path::PathBuf};
 
 /// Every scene, in order: file name and what the window shows.
-pub const SCENES: [&str; 8] = [
+pub const SCENES: [&str; 9] = [
     "01-overview",
     "02-role-not-set",
     "03-role-edit",
@@ -17,6 +17,7 @@ pub const SCENES: [&str; 8] = [
     "06-displays",
     "07-machines",
     "08-machine-details",
+    "09-show-applications",
 ];
 
 /// Frames to draw before each screenshot, so layout and fonts settle.
@@ -46,6 +47,7 @@ impl App {
         self.role_edit = None;
         self.machines.details_open = None;
         self.show_disconnected = false;
+        self.apps.reveal = false;
         self.config.role = "PowerPoint Main".into();
         self.tab = Tab::Overview;
         match SCENES[index] {
@@ -65,6 +67,7 @@ impl App {
                 self.tab = Tab::Machines;
                 self.machines.details_open = Some("demo1".into());
             }
+            "09-show-applications" => self.apps.reveal = true,
             _ => {}
         }
     }

@@ -5,13 +5,45 @@
   "app": "stage-info",
   "capabilities": [],
   "id": "3f9a1c0d5e7b2a41",
-  "minor": 0,
+  "minor": 1,
   "name": "EXAMPLE-PLAYBACK-1",
   "os": "windows",
   "port": 47474,
   "protocol": 2,
   "role": "PowerPoint Main",
   "snapshot": {
+    "applications": {
+      "items": [
+        {
+          "category": "presentation",
+          "health": null,
+          "health_detail": null,
+          "id": "powerpoint",
+          "instances": 1,
+          "name": "PowerPoint",
+          "title": null
+        },
+        {
+          "category": "stage_tools",
+          "health": "answering",
+          "health_detail": "answering on :18080",
+          "id": "powerpoint-video-monitor",
+          "instances": 1,
+          "name": "PowerPoint Video Monitor",
+          "title": "Example keynote.pptx"
+        },
+        {
+          "category": "playback",
+          "health": null,
+          "health_detail": null,
+          "id": "mpc-hc",
+          "instances": 1,
+          "name": "MPC-HC",
+          "title": null
+        }
+      ],
+      "status": "ok"
+    },
     "computer": "EXAMPLE-PLAYBACK-1",
     "displays": {
       "items": [

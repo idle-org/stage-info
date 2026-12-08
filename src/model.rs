@@ -477,6 +477,85 @@ pub fn duplicates_of<'a>(displays: &'a [Display], display: &Display) -> Vec<&'a 
         .collect()
 }
 
+/// What kind of show software a catalog application is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppCategory {
+    Presentation,
+    Playback,
+    ShowControl,
+    Streaming,
+    StageTools,
+    /// Also every value this version does not know.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl AppCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Presentation => "Presentation",
+            Self::Playback => "Playback",
+            Self::ShowControl => "Show control",
+            Self::Streaming => "Streaming",
+            Self::StageTools => "Stage tools",
+            Self::Other => "Other",
+        }
+    }
+}
+
+/// Result of an application's own health check, when it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppHealth {
+    /// Running and answering its health check.
+    Answering,
+    /// Running, but its health check failed.
+    NotAnswering,
+}
+
+/// A running application from the fixed show-application catalog.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunningApp {
+    /// Stable catalog id, e.g. `powerpoint-video-monitor`.
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
+    pub id: String,
+    /// Display name, e.g. `PowerPoint Video Monitor`.
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
+    pub name: String,
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub category: AppCategory,
+    /// Running processes; 0 when unknown.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub instances: u32,
+    /// `None` when the application has no health check (or it is unknown).
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub health: Option<AppHealth>,
+    /// Short explanation of the health result, e.g. "not answering on :18080".
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
+    pub health_detail: Option<String>,
+    /// What it has open (e.g. the presentation name). Only shared with other
+    /// machines when the opt-in "share open file names" setting is on.
+    #[serde(default, deserialize_with = "crate::tolerant::opt_text")]
+    pub title: Option<String>,
+}
+
+impl RunningApp {
+    /// Name to show; falls back to the id for incomplete received entries.
+    pub fn label(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
+
+    pub fn unhealthy(&self) -> bool {
+        self.health == Some(AppHealth::NotAnswering)
+    }
+}
+
 /// A collected section, or a reason it is unavailable. Never an empty success.
 pub type Section<T> = Result<T, String>;
 
@@ -494,6 +573,13 @@ pub struct Snapshot {
         with = "crate::tolerant::section"
     )]
     pub displays: Section<Vec<Display>>,
+    /// Running show applications from the catalog. Missing from machines
+    /// older than protocol 2 minor 1.
+    #[serde(
+        default = "crate::tolerant::not_reported",
+        with = "crate::tolerant::section"
+    )]
+    pub applications: Section<Vec<RunningApp>>,
     /// Platform limitations worth explaining that are not errors.
     #[serde(default, deserialize_with = "crate::tolerant::texts")]
     pub notes: Vec<String>,
@@ -505,6 +591,7 @@ impl Default for Snapshot {
             computer: None,
             networks: Ok(Vec::new()),
             displays: Ok(Vec::new()),
+            applications: Ok(Vec::new()),
             notes: Vec::new(),
         }
     }
@@ -517,6 +604,22 @@ impl Snapshot {
 
     pub fn displays(&self) -> &[Display] {
         self.displays.as_deref().unwrap_or(&[])
+    }
+
+    pub fn applications(&self) -> &[RunningApp] {
+        self.applications.as_deref().unwrap_or(&[])
+    }
+
+    /// The same snapshot without application titles (open file names), for
+    /// sharing when the opt-in setting is off.
+    #[must_use]
+    pub fn without_app_titles(mut self) -> Self {
+        if let Ok(apps) = &mut self.applications {
+            for app in apps {
+                app.title = None;
+            }
+        }
+        self
     }
 }
 
@@ -631,6 +734,31 @@ pub fn demo() -> Snapshot {
                 position: Some((0, 0)),
                 signal: None,
                 ..Display::default()
+            },
+        ]),
+        applications: Ok(vec![
+            RunningApp {
+                id: "powerpoint".into(),
+                name: "PowerPoint".into(),
+                category: AppCategory::Presentation,
+                instances: 1,
+                ..RunningApp::default()
+            },
+            RunningApp {
+                id: "powerpoint-video-monitor".into(),
+                name: "PowerPoint Video Monitor".into(),
+                category: AppCategory::StageTools,
+                instances: 1,
+                health: Some(AppHealth::Answering),
+                health_detail: Some("answering on :18080".into()),
+                title: Some("Example keynote.pptx".into()),
+            },
+            RunningApp {
+                id: "mpc-hc".into(),
+                name: "MPC-HC".into(),
+                category: AppCategory::Playback,
+                instances: 1,
+                ..RunningApp::default()
             },
         ]),
         notes: vec![],

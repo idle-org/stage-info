@@ -23,6 +23,7 @@ pub fn collect() -> Snapshot {
             sort_displays(&mut displays);
             displays
         }),
+        applications: Ok(Vec::new()),
         notes: Vec::new(),
     }
 }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Show applications.** Every computer reports running show software from a
+  fixed catalog (PowerPoint, PowerPoint Video Monitor with its `/status` check,
+  MPC-HC, VLC, vMix, Companion, OBS, Resolume, ProPresenter, pympress, Zoom) on
+  machine cards, in details, on the Overview and in the text summary
+  (`APPLICATIONS`). On Windows, PowerPoint Video Monitor can be started or
+  restarted (graceful close, then a second confirmation to end it), and other
+  machines may request it when the off-by-default setting allows it and someone
+  at the target accepts. Open presentation names are shared only when opted in.
+  Protocol 2 minor 1 adds the `applications` section, the `app-launch`
+  capability and `app-launch`/`request-status` requests; preferences v3 gain
+  `allow_remote_launch` and `share_app_titles`. Tested with a fake backend,
+  over loopback and under Wine; real launches still need Windows hardware.
+- Planned: [separating Stage Info into its own repository](tasks/separate-repository.md).
 - Editing the machine role offers the roles used before on this computer (each
   with **×** to remove, e.g. a typo) and common presets (PowerPoint Main, PC
   Video 1, Timer…). Saved as `recent_roles` in preferences **v3**; v1/v2 files
@@ -11,9 +24,6 @@
   desktop/signal differences in amber (from its last shared reading).
 - Planned: requesting an IP address change with automatic rollback is specified
   in [tasks/remote-ip-change.md](tasks/remote-ip-change.md) for a later session.
-- Planned: running show applications (PowerPoint, PowerPoint Video Monitor,
-  MPC-HC, VLC, vMix, QLab…) with launch/relaunch, specified in
-  [tasks/show-applications.md](tasks/show-applications.md).
 - **Discovery protocol 2 (deliberate break).** Machines running 0.8.9 or older
   (protocol 1) and this version see each other only as "different Stage Info
   version" until all are updated. In exchange, missing, unknown or invalid

@@ -1,5 +1,6 @@
 //! Selectable values and explicit copy controls. Native queries and network
 //! discovery run on worker threads; rendering only reads their latest results.
+mod apps;
 mod capture;
 mod display_match;
 mod machines;
@@ -54,6 +55,8 @@ struct Actions {
     forget: Option<String>,
     remove_manual: Option<String>,
     match_display: Option<display_match::MatchRequest>,
+    /// Ask a machine to start (`false`) or restart (`true`) PowerPoint Video Monitor.
+    remote_launch: Option<(String, bool)>,
 }
 
 pub struct App {
@@ -80,6 +83,7 @@ pub struct App {
     show_disconnected: bool,
     capture: Option<capture::Capture>,
     display_match: display_match::DisplayMatch,
+    apps: apps::AppsUi,
 }
 
 impl App {
@@ -108,6 +112,7 @@ impl App {
             show_disconnected: false,
             capture: None,
             display_match: display_match::DisplayMatch::default(),
+            apps: apps::AppsUi::default(),
         };
         app.refresh();
         app
@@ -189,14 +194,15 @@ impl App {
             ..Identity::default()
         };
         let started = Discovery::start(identity, &self.config.manual_peers, Ports::default());
-        started.set_snapshot(live);
+        started.set_capabilities(self.capabilities());
+        started.set_snapshot(&self.shared_snapshot(live));
         self.discovery = Some(started);
     }
 
     /// Every live reading updates what this machine discloses.
     fn on_live(&mut self, live: Snapshot) {
         if let Some(discovery) = &self.discovery {
-            discovery.set_snapshot(&live);
+            discovery.set_snapshot(&self.shared_snapshot(&live));
         } else {
             self.start_discovery(&live);
         }
@@ -248,7 +254,8 @@ impl App {
         self.snapshot = Snapshot {
             computer: self.snapshot.computer.take(),
             networks: Err(error.clone()),
-            displays: Err(error),
+            displays: Err(error.clone()),
+            applications: Err(error),
             notes: Vec::new(),
         };
         self.updated = Some(Instant::now());
@@ -370,6 +377,7 @@ impl App {
                         match self.tab {
                             Tab::Overview => {
                                 overview(ui, &self.snapshot, offer, &mut actions);
+                                self.applications_section(ui);
                                 self.machines_strip(ui, &mut actions);
                             }
                             Tab::Machines => self.machines_tab(ui, &mut actions),
@@ -392,6 +400,10 @@ impl App {
         }
         self.poll_match(ctx);
         self.match_dialog(ctx);
+        if let Some((id, relaunch)) = actions.remote_launch.take() {
+            self.request_remote_launch(id, relaunch);
+        }
+        self.applications_frame(ctx);
         if let Some(tab) = actions.tab {
             self.tab = tab;
         }
@@ -1512,6 +1524,7 @@ mod tests {
             show_disconnected: false,
             capture: None,
             display_match: display_match::DisplayMatch::default(),
+            apps: apps::AppsUi::default(),
         }
     }
 
@@ -1715,6 +1728,7 @@ mod tests {
             computer: Some("TEST-PC".into()),
             networks: Ok(networks),
             displays: Ok(displays),
+            applications: Ok(model::demo().applications.unwrap()),
             notes: vec!["A platform note".into()],
         });
         render_every_tab(&mut app);
@@ -1726,6 +1740,7 @@ mod tests {
             computer: None,
             networks: Err("adapters unavailable".into()),
             displays: Ok(vec![]),
+            applications: Err("not detected".into()),
             notes: vec![],
         });
         render_every_tab(&mut app);

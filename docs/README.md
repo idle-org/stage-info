@@ -112,7 +112,16 @@ networks, otherwise other machines can only be seen, not reached. Unticking
 sharing stops announcing at once and tells the others it left. Demo data is never
 shared. Details are readable by anyone on the local network: there is no
 authentication, so keep sharing off on untrusted networks. See the
-[protocol](../interfaces/stage-info.md#discovery-protocol-1).
+[protocol](../interfaces/stage-info.md#discovery-protocol-2).
+
+**Show applications.** Each computer reports which applications from a fixed
+catalog of show software are running (PowerPoint, PowerPoint Video Monitor with
+its status check, MPC-HC, VLC, vMix, Companion, OBS, Resolume, ProPresenter,
+pympress, Zoom), on its card and on the Overview. On Windows, PowerPoint Video
+Monitor can be started or restarted, locally or from another machine when that
+machine allows it and someone there accepts. Detection uses a process snapshot
+(Windows) or `/proc` (Linux); macOS reports it unavailable. See the
+[manual](manual.md#show-applications).
 
 ## Windows behavior
 

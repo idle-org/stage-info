@@ -6,8 +6,9 @@ use super::{
     collection_heading, detail_grid, display_card, empty_card, network_list, pill, section_heading,
 };
 use crate::{
-    discovery::{Channel, Health, Identity, PeerStatus},
-    model::{self, Snapshot},
+    discovery::{Channel, Health, Identity, PeerStatus, requests},
+    model::{self, AppHealth, Snapshot},
+    platform::apps,
     report,
 };
 use eframe::egui;
@@ -23,8 +24,8 @@ pub(super) struct MachinesUi {
 
 /// One machine as the window shows it, copied out of the shared state.
 #[derive(Clone)]
-struct Row {
-    id: String,
+pub(super) struct Row {
+    pub(super) id: String,
     identity: Identity,
     status: PeerStatus,
     channels: Vec<Channel>,
@@ -48,6 +49,10 @@ struct Summary {
     displays: Vec<(String, bool)>,
     /// Why a section is missing there, e.g. "Displays unavailable: …".
     notes: Vec<String>,
+    /// Running show applications: chip text, and whether its health check fails.
+    apps: Vec<(String, bool)>,
+    /// PowerPoint Video Monitor is running there.
+    ppt_video_running: bool,
 }
 
 fn summarize(snapshot: &Snapshot) -> Summary {
@@ -91,11 +96,29 @@ fn summarize(snapshot: &Snapshot) -> Summary {
         }
         Err(error) => summary.notes.push(format!("Displays unavailable: {error}")),
     }
+    for app in snapshot.applications() {
+        summary.ppt_video_running |= app.id == apps::PPT_VIDEO_MONITOR;
+        let text = match (&app.health, &app.health_detail) {
+            (Some(AppHealth::Answering), _) => format!("{} ✔", app.label()),
+            (Some(AppHealth::NotAnswering), Some(detail)) => {
+                format!("{}: running, {detail}", app.label())
+            }
+            _ => app.label().to_string(),
+        };
+        summary.apps.push((text, app.unhealthy()));
+    }
     summary
 }
 
 impl Row {
-    fn title(&self) -> &str {
+    /// `Some(relaunch)` when PowerPoint Video Monitor may be started or
+    /// restarted there: online, and remote launch enabled on that machine.
+    fn remote_launch(&self) -> Option<bool> {
+        (self.status == PeerStatus::Online && self.identity.offers(requests::APP_LAUNCH))
+            .then(|| self.summary.as_ref().is_some_and(|s| s.ppt_video_running))
+    }
+
+    pub(super) fn title(&self) -> &str {
         if self.identity.role.is_empty() {
             &self.identity.name
         } else {
@@ -128,6 +151,11 @@ fn demo_rows() -> Vec<Row> {
             os: "windows".into(),
             port: 47474,
             addresses: vec![ip.parse().expect("demo address")],
+            capabilities: if id == "demo1" {
+                vec![requests::APP_LAUNCH.into()]
+            } else {
+                vec![]
+            },
             ..Identity::default()
         },
         status,
@@ -179,7 +207,7 @@ fn demo_rows() -> Vec<Row> {
 }
 
 impl App {
-    fn rows(&self) -> Vec<Row> {
+    pub(super) fn rows(&self) -> Vec<Row> {
         if self.demo {
             return demo_rows();
         }
@@ -651,6 +679,19 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                         "Output size and refresh rate"
                     });
                 }
+                if !summary.apps.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (index, (text, unhealthy)) in summary.apps.iter().enumerate() {
+                            if index > 0 {
+                                ui.label(egui::RichText::new("·").size(13.0).color(MUTED));
+                            }
+                            let chip = egui::RichText::new(text).size(13.0);
+                            ui.label(if *unhealthy { chip.color(WARNING) } else { chip.color(ACCENT) })
+                                .on_hover_text("Show application running there");
+                        }
+                    });
+                }
                 for note in &summary.notes {
                     ui.label(egui::RichText::new(note).size(12.0).color(WARNING));
                 }
@@ -695,7 +736,25 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
             if row.dropped > 0 {
                 ui.label(egui::RichText::new(NOT_UNDERSTOOD).size(12.0).color(MUTED));
             }
-            ui.horizontal(|ui| ui.button("Details").clicked()).inner
+            ui.horizontal(|ui| {
+                let details = ui.button("Details").clicked();
+                if let Some(relaunch) = row.remote_launch() {
+                    let label = if relaunch {
+                        "Restart PPT Video Monitor…"
+                    } else {
+                        "Start PPT Video Monitor…"
+                    };
+                    if ui
+                        .button(label)
+                        .on_hover_text("Asks that computer; someone there must accept")
+                        .clicked()
+                    {
+                        actions.remote_launch = Some((row.id.clone(), relaunch));
+                    }
+                }
+                details
+            })
+            .inner
         });
     if response.inner {
         actions.open_details = Some(row.id.clone());
@@ -815,6 +874,20 @@ fn details_body(
         }
         Err(error) => {
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
+        }
+    }
+    collection_heading(
+        ui,
+        "SHOW APPLICATIONS",
+        snapshot.applications.as_ref().ok().map(Vec::len),
+    );
+    match &snapshot.applications {
+        Ok(apps) if apps.is_empty() => {
+            ui.label(egui::RichText::new("No show applications running").color(MUTED));
+        }
+        Ok(apps) => super::apps::app_rows(ui, apps),
+        Err(error) => {
+            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(MUTED));
         }
     }
 }

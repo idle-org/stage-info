@@ -14,14 +14,16 @@ are exercised by Rust tests.
 | `sharing` | Optional boolean | Announce this computer and find other machines; default `true` |
 | `manual_peers` | Optional array of strings | Machines to check directly: `IP` or `IP:port` (IPv6 with port as `[addr]:port`; port 1–65535); at most 64; default empty |
 | `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 only |
+| `allow_remote_launch` | Optional boolean | Let other machines ask (with consent here) to start or restart PowerPoint Video Monitor; Windows only; default `false`. v3 only |
+| `share_app_titles` | Optional boolean | Share what show applications have open (the followed presentation name); default `false`. v3 only |
 
 Unknown fields, invalid enum values or entries, an over-long role, malformed JSON
 and missing versions are errors. A missing implicit file means defaults; a missing
 explicit file is an error. Read or validation errors are shown in the GUI, which
 opens with defaults and then never writes that file, so the original can be fixed.
 
-**Migration.** A v2 file has the same fields without `recent_roles` (rejected
-there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
+**Migration.** A v2 file has the same fields without `recent_roles`,
+`allow_remote_launch` and `share_app_titles` (rejected there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
 `network`, `displays`) is read as v2 with the new fields at their defaults. It is
 rewritten as v3 only when the user saves a change. v3 files are not readable by
 Stage Info 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
@@ -58,7 +60,9 @@ Stage Info copies) can share them. Text is UTF-8 JSON.
 ### Versioning and phase
 
 Every message carries `app` (`"stage-info"`) and `protocol`, the **major**
-version (`2`). The identity also carries `minor` (`0` today) and `capabilities`.
+version (`2`). The identity also carries `minor` (`1` today) and `capabilities`.
+Minor 1 added the `applications` section, the `app-launch` capability and the
+`app-launch`/`request-status` requests.
 
 - A different major is incompatible: the machine is named, with its protocol,
   in the "different Stage Info version" notice and is not interpreted further.
@@ -117,7 +121,8 @@ unavailable or unknown), `addresses` (IP strings, most useful first, at most
 32), `minor` (integer) and `capabilities` (at most 32 names of 1–32 lowercase
 letters, digits or `-`; others are ignored). A capability says the machine
 offers an optional feature *now*; requests for it are only sent to machines that
-list it. No capability is defined in minor 0.
+list it. Defined: `app-launch` (minor 1), offered only on Windows while
+`allow_remote_launch` is on.
 
 ### Beacon and mDNS
 
@@ -149,7 +154,7 @@ reads one newline-terminated reply (at most 512 KiB) before the server closes.
   `{"app":"stage-info","protocol":2,"type":"unsupported","request":"<type>"}`,
   never by dropping the connection silently.
 
-The snapshot holds `computer`, `networks`, `displays` and `notes`. Each section
+The snapshot holds `computer`, `networks`, `displays`, `applications` and `notes`. Each section
 is `{"status":"ok","items":[…]}` or `{"status":"unavailable","reason":"…"}`; a
 missing section means the machine did not report it, and any other `status`
 reads as unavailable ("not understood"), leaving room for a third state.
@@ -161,6 +166,34 @@ carry `name`, `description`, `kind` (`ethernet`, `wi_fi`, `cellular`, `tunnel`,
 `desktop`/`signal` as `[width, height]` pixels, `position` as `[x, y]`, and
 `refresh_rate` as an exact `numerator`/`denominator` (non-zero) fraction in Hz,
 plus the other fields of the example. Unknown values are `null`.
+Applications (at most 64) carry `id` (catalog id, e.g. `powerpoint-video-monitor`),
+`name`, `category` (`presentation`, `playback`, `show_control`, `streaming`,
+`stage_tools`, `other`), `instances`, `health` (`answering`, `not_answering` or
+`null` without a health check), `health_detail` (e.g. `answering on :18080`)
+and `title` (what it has open, `null` unless the sender enabled
+`share_app_titles`); text is cut to 64 characters. Only catalog applications are
+ever reported.
+
+### Requests
+
+Requests change something on the target, so each needs **local consent**
+there: a dialog naming the requester (as it describes itself, plus its IP),
+auto-refused after 30 s. One request waits at a time, and a new one within 5 s
+of the last is refused. Send them only to machines listing the capability.
+
+- `{"type":"app-launch","request_id":…,"application":"powerpoint-video-monitor",
+  "action":"launch"|"relaunch","from_name":…,"from_role":…}`. `request_id` is
+  1–32 lowercase letters, digits or `-`. Only launchable catalog entries are
+  accepted (PowerPoint Video Monitor). A relaunch accepted remotely still asks
+  at the target before ending a process that did not close within 10 s.
+- `{"type":"request-status","request_id":…}` polls an outcome; the requester
+  polls every second for up to 2 minutes.
+
+Both are answered with `{"type":"request-status","request_id":…,"state":…,
+"detail":"…"}`, where `state` is `waiting_consent`, `working`, `done`,
+`refused`, `failed` or `unknown` (unknown id; the last 16 outcomes are kept).
+Readers treat any other state as unknown. A target without the capability
+answers `refused` ("remote launch is turned off there").
 
 ### Checks and status
 
@@ -208,7 +241,9 @@ Layout, in order, with two-space indentation per level:
    `Desktop  <w × h>`; `Signal   <w × h> @ <timing>`; and a `·`-separated line
    with any of: signal differs from desktop, GPU scaling, rotation, OS scale %,
    HDR on/off, bit depth, and `duplicated with <names>`.
-5. `Note: <text>` for each platform note.
+5. `APPLICATIONS`, then one line per running catalog application: name, `×N`
+   for several instances, `(health detail)` and `— title` when known.
+6. `Note: <text>` for each platform note.
 
 A section that could not be read prints `Unavailable: <reason>` instead of
 entries; an empty section says so. Unknown values are written as `unavailable`

@@ -257,6 +257,40 @@ fn details_server(shared: &Shared) -> Result<(), String> {
     Ok(())
 }
 
+/// Answer a request type other than `query`.
+fn answer(shared: &Shared, kind: &str, body: &serde_json::Value, from: SocketAddr) -> Vec<u8> {
+    use super::requests::{self, Outcome};
+    let mut state = shared.lock();
+    match kind {
+        "app-launch" => {
+            let id = body
+                .get("request_id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| wire::is_capability(id))
+                .unwrap_or("invalid")
+                .to_string();
+            if !state.local.offers(requests::APP_LAUNCH) {
+                let refused = Outcome::Refused("remote launch is turned off there".into());
+                return requests::status_line(&id, &refused);
+            }
+            let outcome = match requests::parse_app_launch(body, from, Instant::now()) {
+                Ok(incoming) => state.inbox.receive(incoming, Instant::now()),
+                Err(reason) => Outcome::Refused(reason),
+            };
+            requests::status_line(&id, &outcome)
+        }
+        "request-status" => {
+            let id = body
+                .get("request_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            state.inbox.expire(Instant::now());
+            requests::status_line(id, &state.inbox.status(id))
+        }
+        other => wire::unsupported_line(other),
+    }
+}
+
 fn serve(shared: &Shared, mut stream: TcpStream) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -274,7 +308,9 @@ fn serve(shared: &Shared, mut stream: TcpStream) -> io::Result<()> {
             let state = shared.lock();
             wire::encode_info(&state.local, state.local_snapshot.as_ref())
         }
-        Ok(wire::Request::Other { kind, .. }) => wire::unsupported_line(&kind),
+        Ok(wire::Request::Other { kind, body }) => {
+            answer(shared, &kind, &body, stream.peer_addr()?)
+        }
         // Another major protocol: answer with our identity only, so the other
         // side names this machine in its "different version" notice.
         Err(wire::Rejected::Incompatible { .. }) => wire::encode_info(&shared.lock().local, None),
@@ -323,6 +359,38 @@ fn fetch_one(address: SocketAddr) -> Result<wire::Info, String> {
         }
         wire::Rejected::Invalid(reason) => format!("unexpected answer: {reason}"),
     })
+}
+
+/// Send one request line and read one reply line, trying each address.
+pub fn ask(addresses: &[SocketAddr], line: &[u8]) -> Result<serde_json::Value, String> {
+    let mut last_error = "no address to try".to_string();
+    for address in addresses {
+        let attempt = (|| -> Result<serde_json::Value, String> {
+            let mut stream =
+                TcpStream::connect_timeout(address, CONNECT_TIMEOUT).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(IO_TIMEOUT))
+                .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+                .and_then(|()| stream.write_all(line))
+                .map_err(|e| e.to_string())?;
+            let mut reply = Vec::new();
+            stream
+                .take(64 * 1024)
+                .read_to_end(&mut reply)
+                .map_err(|e| e.to_string())?;
+            wire::parse_reply(reply.trim_ascii_end()).map_err(|rejected| match rejected {
+                wire::Rejected::Incompatible { protocol, .. } => {
+                    format!("runs an incompatible Stage Info (protocol {protocol})")
+                }
+                wire::Rejected::Invalid(reason) => format!("unexpected answer: {reason}"),
+            })
+        })();
+        match attempt {
+            Ok(reply) => return Ok(reply),
+            Err(error) => last_error = format!("{address}: {error}"),
+        }
+    }
+    Err(last_error)
 }
 
 // ------------------------------------------------------------ direct checks

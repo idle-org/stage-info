@@ -13,6 +13,7 @@
 //! a failure or panic only marks that channel as failed. The window reads the
 //! shared state under a short lock and never waits for the network.
 mod net;
+pub mod requests;
 pub mod wire;
 
 use crate::model::{AdapterKind, LinkState, Snapshot};
@@ -230,6 +231,8 @@ pub struct State {
     pub incompatible: BTreeMap<IpAddr, (String, u32)>,
     /// Peer whose details are open: checked more often.
     pub viewing: Option<String>,
+    /// Requests from other machines waiting for local consent, and outcomes.
+    pub inbox: requests::Inbox,
 }
 
 impl State {
@@ -253,6 +256,7 @@ impl State {
             manual: Vec::new(),
             incompatible: BTreeMap::new(),
             viewing: None,
+            inbox: requests::Inbox::default(),
         }
     }
 
@@ -498,6 +502,20 @@ impl Discovery {
         }
     }
 
+    /// Capabilities offered now (e.g. [`requests::APP_LAUNCH`] when enabled).
+    pub fn set_capabilities(&self, capabilities: Vec<String>) {
+        let mut state = self.state();
+        if state.local.capabilities != capabilities {
+            state.local.capabilities = capabilities;
+            state.local_generation += 1;
+        }
+    }
+
+    /// Our identity as other machines see it.
+    pub fn local(&self) -> Identity {
+        self.state().local.clone()
+    }
+
     pub fn set_viewing(&self, id: Option<&str>) {
         self.state().viewing = id.map(str::to_string);
     }
@@ -539,6 +557,11 @@ impl Discovery {
             }
         }
     }
+}
+
+/// Send one request line to a machine and read its one-line reply. Blocking.
+pub fn ask(addresses: &[SocketAddr], line: &[u8]) -> Result<serde_json::Value, String> {
+    net::ask(addresses, line)
 }
 
 impl Drop for Discovery {

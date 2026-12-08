@@ -102,6 +102,28 @@ again.
 - The channel list on the Machines tab says which way of finding machines works
   and why another does not.
 
+### Show applications
+
+Each machine card lists the show applications running there, for example
+`PowerPoint · PowerPoint Video Monitor ✔ · MPC-HC`. ✔ means PowerPoint Video
+Monitor answers on its status port; in amber, it is running but not answering.
+The Overview tab shows the same list for this computer, with what each has open:
+
+![Show applications on the Overview](images/09-show-applications.png)
+
+On Windows, **Start PowerPoint Video Monitor** starts it if it is installed
+beside Stage Info or in the usual program folders. **Restart PowerPoint Video
+Monitor…** asks first, asks it to close, waits 10 s, and only ends it after a
+second confirmation. Stage Info never closes PowerPoint, vMix or anything else.
+
+To let the crew restart it from another computer, tick **Let other machines ask
+to start or restart PowerPoint Video Monitor here** on that computer (off by
+default). Its card then offers **Restart PPT Video Monitor…**; the request shows
+a dialog on that computer, and nothing happens unless someone there clicks
+**Accept** within 30 s. The requesting window follows each step. Open
+presentation names are only shared when **Share open presentation names with
+other machines** is ticked.
+
 Untick sharing on untrusted networks: anyone on the local network can read what
 Stage Info shares. Everything else keeps working with sharing off.
 

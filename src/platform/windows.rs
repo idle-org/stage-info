@@ -46,6 +46,7 @@ pub fn collect() -> Snapshot {
         computer: computer_name(),
         networks: network_interfaces(),
         displays: active_displays(),
+        applications: Ok(Vec::new()),
         notes: Vec::new(),
     }
 }
