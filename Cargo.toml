@@ -8,7 +8,8 @@ description = "Quick, readable network and display information for event crews"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:eframe"]
+# On Windows the window can also use Direct3D 12 through wgpu when OpenGL is missing.
+desktop = ["dep:eframe", "dep:wgpu"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -16,10 +17,28 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 eframe = { version = "0.31", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+
+[target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31"
 x11rb = { version = "0.13", features = ["randr"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31", optional = true, default-features = false, features = ["wgpu"] }
+wgpu = { version = "24", optional = true, default-features = false, features = ["dx12"] }
+windows = { version = "0.62.2", features = [
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Console",
+    "Win32_System_SystemInformation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 winresource = "0.1.17"

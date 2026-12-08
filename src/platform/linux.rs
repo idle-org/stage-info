@@ -1,115 +1,96 @@
-//! Linux collectors: `getifaddrs`, core Wayland outputs, and X11 RandR.
-use crate::model::{Address, Display, Network, Pixels, RefreshRate, ScanFormat, Snapshot};
-use std::{collections::BTreeMap, ffi::CStr, net::Ipv4Addr, ptr};
+//! Linux collectors: `getifaddrs` plus sysfs/procfs details, core Wayland outputs
+//! and X11 RandR.
+use super::classify::{
+    connector_from_output_name, gcd, parse_proc_ipv6_route, parse_proc_route, sort_displays,
+    sort_networks,
+};
+use super::unix_net::network_interfaces;
+use crate::model::{
+    AdapterKind, Display, LinkState, Network, Pixels, RefreshRate, Rotation, ScanFormat, Snapshot,
+};
+use std::{collections::BTreeMap, fs, path::Path};
 
-pub fn collect() -> Result<Snapshot, String> {
-    let networks = network_interfaces()?;
-    let mut notes = Vec::new();
-    let displays = match active_displays() {
-        Ok(displays) => displays,
-        Err(error) => {
-            notes.push(error);
-            Vec::new()
-        }
-    };
-    Ok(Snapshot {
+pub fn collect() -> Snapshot {
+    let networks = network_interfaces().map(|mut networks| {
+        enrich_networks(&mut networks);
+        sort_networks(&mut networks);
+        networks
+    });
+    Snapshot {
+        computer: super::unix_hostname(),
         networks,
-        displays,
-        notes,
-    })
+        displays: active_displays().map(|mut displays| {
+            sort_displays(&mut displays);
+            displays
+        }),
+        notes: Vec::new(),
+    }
 }
 
-fn network_interfaces() -> Result<Vec<Network>, String> {
-    let mut head = ptr::null_mut();
-    // SAFETY: `head` is a valid out-pointer and is freed exactly once by `IfAddrs`.
-    if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return Err(format!(
-            "Cannot read Linux network interfaces: {}",
-            std::io::Error::last_os_error()
-        ));
+fn enrich_networks(networks: &mut [Network]) {
+    let mut gateways = Vec::new();
+    if let Ok(text) = fs::read_to_string("/proc/net/route") {
+        gateways.extend(parse_proc_route(&text));
     }
-    struct IfAddrs(*mut libc::ifaddrs);
-    impl Drop for IfAddrs {
-        fn drop(&mut self) {
-            // SAFETY: the pointer came from a successful `getifaddrs` call.
-            unsafe { libc::freeifaddrs(self.0) };
-        }
+    if let Ok(text) = fs::read_to_string("/proc/net/ipv6_route") {
+        gateways.extend(parse_proc_ipv6_route(&text));
     }
-    let guard = IfAddrs(head);
-    let mut grouped: BTreeMap<String, Vec<Address>> = BTreeMap::new();
-    let mut item = guard.0;
-    while !item.is_null() {
-        // SAFETY: each node is owned by the live `IfAddrs` list.
-        let current = unsafe { &*item };
-        if !current.ifa_name.is_null() && current.ifa_flags & libc::IFF_LOOPBACK as u32 == 0 {
-            // SAFETY: `ifa_name` is a NUL-terminated string for the life of the list.
-            let name = unsafe { CStr::from_ptr(current.ifa_name) }
-                .to_string_lossy()
-                .into_owned();
-            let addresses = grouped.entry(name).or_default();
-            if let (Some(address), Some(netmask)) = (
-                ipv4_address(current.ifa_addr),
-                ipv4_address(current.ifa_netmask),
-            ) {
-                let ip = Ipv4Addr::from(address.to_ne_bytes());
-                if let Some(prefix) = prefix_from_mask(netmask)
-                    && !addresses.iter().any(|known| known.ip == ip)
-                {
-                    addresses.push(Address::new(ip, prefix)?);
-                }
-            }
-        }
-        item = current.ifa_next;
+    for network in networks {
+        let base = Path::new("/sys/class/net").join(&network.name);
+        network.kind = sysfs_kind(&base, network.kind);
+        network.gateways = gateways
+            .iter()
+            .filter(|(interface, _)| *interface == network.name)
+            .map(|(_, ip)| *ip)
+            .collect();
+        network.speed_bps = (network.state == LinkState::Up)
+            .then(|| fs::read_to_string(base.join("speed")).ok())
+            .flatten()
+            .and_then(|text| text.trim().parse::<i64>().ok())
+            .filter(|mbps| *mbps > 0)
+            .and_then(|mbps| u64::try_from(mbps).ok())
+            .map(|mbps| mbps * 1_000_000);
     }
-    Ok(grouped
-        .into_iter()
-        .map(|(name, mut addresses)| {
-            addresses.sort_by_key(|address| address.ip);
-            Network { name, addresses }
-        })
-        .collect())
 }
 
-fn ipv4_address(address: *const libc::sockaddr) -> Option<u32> {
-    if address.is_null() {
-        return None;
+/// sysfs knows whether an interface is wireless, backed by a device, or software.
+fn sysfs_kind(base: &Path, guess: AdapterKind) -> AdapterKind {
+    if !base.exists() {
+        return guess;
     }
-    // SAFETY: the family is read from the common `sockaddr` prefix.
-    if unsafe { (*address).sa_family } as i32 != libc::AF_INET {
-        return None;
+    if base.join("wireless").exists() || base.join("phy80211").exists() {
+        return AdapterKind::WiFi;
     }
-    // SAFETY: `getifaddrs` supplies a `sockaddr_in` for `AF_INET` entries.
-    Some(unsafe { (*address.cast::<libc::sockaddr_in>()).sin_addr.s_addr })
-}
-
-fn prefix_from_mask(network_order: u32) -> Option<u8> {
-    let mask = u32::from_be_bytes(network_order.to_ne_bytes());
-    let prefix = mask.leading_ones() as u8;
-    let expected = if prefix == 0 {
-        0
+    if base.join("device").exists() {
+        return if guess == AdapterKind::Cellular {
+            guess
+        } else {
+            AdapterKind::Ethernet
+        };
+    }
+    // ARPHRD_NONE (WireGuard, tun), PPP, SIT, GRE and IP-in-IP tunnels.
+    let link_type = fs::read_to_string(base.join("type")).unwrap_or_default();
+    if matches!(
+        link_type.trim(),
+        "65534" | "512" | "768" | "776" | "778" | "823"
+    ) || guess == AdapterKind::Tunnel
+    {
+        AdapterKind::Tunnel
     } else {
-        u32::MAX << (32 - prefix)
-    };
-    (mask == expected).then_some(prefix)
+        AdapterKind::Virtual
+    }
 }
 
 fn active_displays() -> Result<Vec<Display>, String> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some()
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|value| value == "wayland");
     if wayland {
-        wayland_displays().map_err(|error| {
-            format!(
-                "Linux network information is available, but the Wayland compositor did not expose output modes: {error}"
-            )
-        })
+        wayland_displays()
+            .map_err(|error| format!("The Wayland compositor did not expose output modes: {error}"))
     } else if std::env::var_os("DISPLAY").is_some() {
-        x11_displays().map_err(|error| {
-            format!(
-                "Linux network information is available, but X11 RandR display collection failed: {error}"
-            )
-        })
+        x11_displays().map_err(|error| format!("X11 RandR display collection failed: {error}"))
     } else {
-        Err("Linux network information is available. Display signal details need an active Wayland or X11 desktop session.".into())
+        Err("Display signal details need an active Wayland or X11 desktop session.".into())
     }
 }
 
@@ -118,6 +99,8 @@ struct WaylandOutput {
     name: Option<String>,
     description: Option<String>,
     make_model: Option<String>,
+    position: Option<(i32, i32)>,
+    rotation: Option<Rotation>,
     current_mode: Option<(u32, u32, u32)>,
 }
 
@@ -146,17 +129,24 @@ fn wayland_displays() -> Result<Vec<Display>, String> {
         .into_iter()
         .filter_map(|(id, output)| {
             let (width, height, refresh_millihertz) = output.current_mode?;
-            let name = output
+            let (connector, kind) = output
                 .name
-                .or(output.description)
+                .as_deref()
+                .map_or((None, None), connector_from_output_name);
+            let name = output
+                .description
                 .or(output.make_model)
+                .or(output.name)
                 .unwrap_or_else(|| format!("Wayland output {id}"));
             Some(Display {
                 name,
-                desktop: None,
+                connector: connector.map(Into::into),
+                kind,
+                position: output.position,
                 signal: Some(Pixels(width, height)),
                 refresh_rate: RefreshRate::new(refresh_millihertz, 1_000).ok(),
-                scan_format: None,
+                rotation: output.rotation,
+                ..Display::default()
             })
         })
         .collect::<Vec<_>>();
@@ -199,6 +189,18 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
     }
 }
 
+/// Wayland transforms are counter-clockwise; the model stores clockwise rotation.
+fn wayland_rotation(transform: wl_output::Transform) -> Option<Rotation> {
+    use wl_output::Transform as T;
+    match transform {
+        T::Normal | T::Flipped => Some(Rotation::None),
+        T::_90 | T::Flipped90 => Some(Rotation::Cw270),
+        T::_180 | T::Flipped180 => Some(Rotation::Cw180),
+        T::_270 | T::Flipped270 => Some(Rotation::Cw90),
+        _ => None,
+    }
+}
+
 impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
     fn event(
         state: &mut Self,
@@ -225,11 +227,33 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
             wl_output::Event::Description { description } => {
                 output.description = Some(description);
             }
-            wl_output::Event::Geometry { make, model, .. } => {
+            wl_output::Event::Geometry {
+                x,
+                y,
+                make,
+                model,
+                transform,
+                ..
+            } => {
                 output.make_model = Some(format!("{make} {model}"));
+                output.position = Some((x, y));
+                if let WEnum::Value(transform) = transform {
+                    output.rotation = wayland_rotation(transform);
+                }
             }
             _ => {}
         }
+    }
+}
+
+/// RandR rotations are counter-clockwise; the model stores clockwise rotation.
+fn randr_rotation(bits: u16) -> Option<Rotation> {
+    match bits & 0x0f {
+        1 => Some(Rotation::None),
+        2 => Some(Rotation::Cw270),
+        4 => Some(Rotation::Cw180),
+        8 => Some(Rotation::Cw90),
+        _ => None,
     }
 }
 
@@ -245,6 +269,11 @@ fn x11_displays() -> Result<Vec<Display>, String> {
         .map_err(|error| error.to_string())?
         .reply()
         .map_err(|error| error.to_string())?;
+    let primary = connection
+        .randr_get_output_primary(root)
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .map(|reply| reply.output);
     let mut displays = Vec::new();
     for output_id in &resources.outputs {
         let output = connection
@@ -266,9 +295,16 @@ fn x11_displays() -> Result<Vec<Display>, String> {
         let flags = u32::from(mode.mode_flags);
         let interlaced = flags & u32::from(randr::ModeFlag::INTERLACE) != 0;
         let double_scan = flags & u32::from(randr::ModeFlag::DOUBLE_SCAN) != 0;
+        let name = String::from_utf8_lossy(&output.name).into_owned();
+        let (connector, kind) = connector_from_output_name(&name);
         displays.push(Display {
-            name: String::from_utf8_lossy(&output.name).into_owned(),
+            connector: connector.map(Into::into),
+            kind,
+            name,
+            primary: primary.map(|primary| primary == *output_id),
+            source: Some(format!("CRTC {}", output.crtc)),
             desktop: Some(Pixels(u32::from(crtc.width), u32::from(crtc.height))),
+            position: Some((i32::from(crtc.x), i32::from(crtc.y))),
             signal: Some(Pixels(u32::from(mode.width), u32::from(mode.height))),
             refresh_rate: mode_refresh(
                 mode.dot_clock,
@@ -282,6 +318,8 @@ fn x11_displays() -> Result<Vec<Display>, String> {
             } else {
                 ScanFormat::Progressive
             }),
+            rotation: randr_rotation(u16::from(crtc.rotation)),
+            ..Display::default()
         });
     }
     if displays.is_empty() {
@@ -313,26 +351,9 @@ fn mode_refresh(
     RefreshRate::new(numerator / divisor, denominator / divisor).ok()
 }
 
-fn gcd(mut left: u32, mut right: u32) -> u32 {
-    while right != 0 {
-        (left, right) = (right, left % right);
-    }
-    left
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn masks_must_be_contiguous() {
-        assert_eq!(
-            prefix_from_mask(u32::from_ne_bytes([255, 255, 255, 0])),
-            Some(24)
-        );
-        assert_eq!(prefix_from_mask(u32::from_ne_bytes([0, 0, 0, 0])), Some(0));
-        assert_eq!(prefix_from_mask(u32::from_ne_bytes([255, 0, 255, 0])), None);
-    }
 
     #[test]
     fn randr_refresh_accounts_for_interlace_and_double_scan() {
@@ -355,5 +376,47 @@ mod tests {
             "30 Hz"
         );
         assert!(mode_refresh(0, 0, 0, false, false).is_none());
+    }
+
+    #[test]
+    fn rotations_convert_to_clockwise() {
+        assert_eq!(randr_rotation(1), Some(Rotation::None));
+        assert_eq!(randr_rotation(2), Some(Rotation::Cw270));
+        assert_eq!(randr_rotation(4), Some(Rotation::Cw180));
+        assert_eq!(randr_rotation(8 | 16), Some(Rotation::Cw90));
+        assert_eq!(randr_rotation(0), None);
+        assert_eq!(
+            wayland_rotation(wl_output::Transform::_90),
+            Some(Rotation::Cw270)
+        );
+        assert_eq!(
+            wayland_rotation(wl_output::Transform::Flipped270),
+            Some(Rotation::Cw90)
+        );
+        assert_eq!(
+            wayland_rotation(wl_output::Transform::Flipped180),
+            Some(Rotation::Cw180)
+        );
+        assert_eq!(
+            wayland_rotation(wl_output::Transform::Normal),
+            Some(Rotation::None)
+        );
+    }
+
+    #[test]
+    fn sysfs_kind_falls_back_to_the_name_guess_without_sysfs() {
+        let missing = Path::new("/nonexistent/stage-info-test");
+        assert_eq!(
+            sysfs_kind(missing, AdapterKind::Tunnel),
+            AdapterKind::Tunnel
+        );
+    }
+
+    #[test]
+    fn live_collection_never_panics() {
+        let snapshot = collect();
+        assert!(snapshot.networks.is_ok());
+        // Display availability depends on the host session; either result is valid.
+        let _ = snapshot.displays;
     }
 }

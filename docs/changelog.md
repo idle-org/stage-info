@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Overhauled Stage Info for Windows, its primary target, which previously showed
+  only "not implemented". Native `GetAdaptersAddresses` network collection (IPv4
+  and IPv6 with origin, adapter type and state, virtual/VPN detection, gateways,
+  DNS, DHCP, speed, MAC, address conflicts) and `QueryDisplayConfig` display
+  collection (desktop vs signal, fractional refresh, scan order, connector,
+  primary, duplicates, rotation, GPU scaling, OS scale, HDR, bit depth) with
+  bounded hotplug retries. Raw values pass through `platform/classify.rs`, whose
+  recorded Windows fixtures run on every host. The Windows build attaches to the
+  launching terminal, declares per-monitor DPI awareness, retries with Direct3D 12
+  when OpenGL is unavailable and shows startup failures in a dialog.
+- Reading now runs on a background thread with stale marking, a slow-reading
+  notice and independent network/display errors. Added the computer name,
+  "updated N s ago", Copy summary (Ctrl+Shift+C), `--print`, per-adapter details,
+  a self-assigned-address warning, and Overview grouping of virtual, VPN and
+  disconnected adapters. Rotated outputs are no longer reported as differing.
+- Linux gains IPv6, link state, MAC, sysfs type and speed, default gateways, and
+  RandR/Wayland rotation, position, primary and duplicate detection; macOS and
+  FreeBSD gain `getifaddrs` network collection.
+- Tested: Linux workspace gates and coverage (86.12%); Windows clippy, and the
+  Windows test suite and `--print` run as Windows executables under Wine, which
+  exercised the real IP Helper and display-config calls. Not yet tested: the
+  window on real Windows hardware, clipboard, Direct3D fallback, and hardware
+  validation (4K signal, 59.94 Hz, clone, rotation, RDP).
+
 - Added coordinated Stage Info artwork in source PNG, desktop PNG, Windows ICO
   and macOS ICNS formats; embed it in the egui window and Windows executable,
   support desktop launchers, include it in portable bundles and show it in both

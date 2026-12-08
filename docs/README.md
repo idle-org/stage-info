@@ -5,61 +5,105 @@ address or check what resolution the computer is sending, without a terminal.
 
 <img src="../../crates/stage-info/assets/app-icon.png" width="96" alt="Stage Info application icon">
 
-Linux live collection is implemented. Network interfaces and IPv4 masks come from
-the native `getifaddrs` API. Active display modes come from core Wayland output
-events or X11 RandR. Demo values remain explicit and are never presented as live
-data. Windows and macOS collectors are still pending.
+Windows is the primary target. Live collection uses native APIs only, with no
+admin rights, shell commands or localized `ipconfig` parsing:
+
+| Platform | Network | Displays |
+| --- | --- | --- |
+| Windows 10/11 | IP Helper `GetAdaptersAddresses` | `QueryDisplayConfig` and `DisplayConfigGetDeviceInfo` |
+| Linux | `getifaddrs`, sysfs, `/proc/net` routes | Core Wayland outputs or X11 RandR |
+| macOS | `getifaddrs` | Not yet: shown as unavailable |
+
+Demo values remain explicit and are never presented as live data.
 
 ```sh
 cargo run --locked -p stage-info
 cargo run --locked -p stage-info -- --demo
+cargo run --locked -p stage-info -- --print          # plain-text summary, no window
 cargo run --locked -p stage-info -- --config /path/to/stage-info.json
+cargo run --locked -p stage-info -- --renderer wgpu  # Windows: force Direct3D 12
 ```
 
-The Linux app needs no admin rights or external command-line utilities. Portable
-archives are produced for Windows, Linux, Apple Silicon macOS and Intel macOS.
-Windows and macOS do not yet collect live values, and their native runtime
-validation remains pending.
+Portable archives are produced for Windows, Linux, Apple Silicon macOS and Intel
+macOS.
 
-The dark, high-contrast main view puts each adapter's IP in large selectable text
-with its netmask directly below it. Copy IP copies only the address; Copy mask
-includes the mask and prefix. A persistent **Refresh now** button, F5 and Ctrl+R
-reload the information without restarting the app. Displays use paired cards to
-distinguish desktop pixels from active output signal pixels, collapsing into a
-single column in narrow windows. Matching and differing signals are marked with
-clear status labels. Active signals also show their exact fractional refresh rate
-to two decimals and progressive/interlaced scan format when the platform provides
-them; **Copy timing** copies both as one readable value. This describes the
-computer's reported output, not measurement after an external scaler, switcher or
-receiver.
+## The window
 
-Adapter and display counts stay visible in the tabs and above each overview
-section. Each tab keeps its own scroll position, so reviewing a long network list
-does not move the display list. Interfaces without an assigned IPv4 address remain
-visible with a clear status instead of producing an empty card.
+The header shows the computer name and when the values were read. **Refresh
+now**, F5 and Ctrl+R read everything again on a background thread: the window
+never freezes, previous values stay visible and are marked as refreshing, and a
+reading that takes more than a few seconds says so. **Copy summary**
+(Ctrl+Shift+C) copies everything as plain text for a chat or handover.
 
-Stage Info remains read-only. It does not set IP addresses or display modes: either
-operation can disconnect a control machine or blank a live output. A future setup
-mode would require an explicit opt-in, supported-value enumeration, preflight,
-confirmation and automatic rollback; it does not belong in the quick information
-workflow until those guarantees are implemented and tested on real Windows systems.
+Network and display sections succeed or fail independently: if Windows will not
+report displays (for example in some remote sessions), network addresses still
+show, with the reason in place of the display cards.
+
+**Overview** shows connected physical adapters (Ethernet, Wi-Fi, cellular) with
+each IPv4 address in large selectable text, its netmask below, and Copy IP / Copy
+mask buttons. Virtual, VPN and disconnected adapters are counted with a link to
+the Network tab instead of cluttering the main view. An adapter that only has a
+self-assigned 169.254.x.x address is flagged: no DHCP server answered. Windows
+address conflicts are flagged too.
+
+**Network** lists every adapter with its type, link state, description, IPv4 and
+IPv6 addresses with their origin (manual, DHCP, self-assigned, router
+advertisement), gateways, DNS servers, DHCP or manual setup, link speed and MAC
+address.
+
+**Displays** uses paired cards to separate desktop pixels from active output
+signal pixels, collapsing into one column in narrow windows. Matching and
+differing signals are labelled; a rotated (portrait) output is compared in the
+signal's orientation, so rotation alone is not reported as a difference. Cards
+show the primary display, connector (HDMI, DisplayPort, SDI…), outputs that
+duplicate the same desktop, and the exact fractional refresh rate (59.94 vs 60 Hz)
+with progressive/interlaced scan format. Details add desktop position, OS
+scaling percentage, the GPU scaling mode used when desktop and signal differ,
+HDR state and colour depth when Windows reports them. This describes the
+computer's reported output, not measurement after an external scaler, switcher
+or receiver.
+
+Each tab keeps its own scroll position. Stage Info remains read-only. It does not
+set IP addresses or display modes: either operation can disconnect a control
+machine or blank a live output. See the [plan](plan.md) for the safety
+requirements of any future setup mode.
+
+## Windows behavior
+
+- Adapters come from `GetAdaptersAddresses`; `GetIfEntry2` identifies software
+  adapters (Hyper-V, VirtualBox, Wi-Fi Direct). VPN adapters are recognised by
+  interface type and common driver names. Loopback is hidden.
+- Desktop size is the source mode in physical pixels; the active signal is the
+  target mode's active size and vertical sync rate. OS scaling comes from the
+  monitor's effective DPI, so the process declares per-monitor DPI awareness.
+- The display query retries a bounded number of times when a display is plugged
+  in during the read.
+- Built as a windowed program, it attaches to the starting terminal so `--help`,
+  `--version`, `--print` and argument errors are visible there.
+- The window uses OpenGL. If OpenGL is unavailable (virtual machines, the
+  Microsoft Basic Display Adapter, some remote desktop sessions), Stage Info
+  restarts itself with Direct3D 12; `--renderer glow|wgpu` forces one. Startup
+  failures are shown in a dialog rather than disappearing silently.
 
 ## Linux behavior
 
-- All non-loopback interfaces are grouped by kernel interface name. Interfaces
-  without IPv4 remain visible; multiple addresses on one interface remain grouped.
-- Wayland reports each compositor output's current mode and refresh rate. Core
-  Wayland does not expose desktop canvas size or progressive/interlaced format, so
-  those values stay unavailable instead of being inferred.
+- Non-loopback interfaces are grouped by kernel name. sysfs distinguishes Wi-Fi,
+  physical, tunnel and software interfaces and provides link speed; default
+  gateways come from `/proc/net/route` and `/proc/net/ipv6_route`. DNS and DHCP
+  state are not reported.
+- Wayland reports each output's current mode, refresh rate and transform. Core
+  Wayland does not expose desktop canvas size or scan format, so those stay
+  unavailable instead of being inferred.
 - X11 RandR reports the CRTC desktop size separately from the active output mode,
-  calculates fractional refresh from mode timing, and identifies interlaced modes.
-- If the desktop session does not expose output information, network collection
-  still succeeds and the GUI shows a platform note for the display limitation.
+  primary output, rotation, outputs sharing a CRTC (duplicates), fractional
+  refresh from mode timing, and interlaced modes.
+
+## Preferences
 
 Optional `stage-info.json` lives **beside the executable**, not in the current
 working directory. No config is needed to launch. The app never writes settings or
 collected information automatically. Invalid preferences produce a visible error
-and use defaults without changing the file. See the [config contract](../interfaces/stage-info.md)
-and [example](../interfaces/examples/stage-info-v1.json).
+and use defaults without changing the file. See the [config and text summary
+contract](../interfaces/stage-info.md) and [example](../interfaces/examples/stage-info-v1.json).
 
 [Implementation plan and suggested information](plan.md) · [Changelog](changelog.md)

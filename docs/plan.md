@@ -51,27 +51,32 @@ Suggested additions, in priority order (not implemented):
 
 ## Milestones and acceptance
 
-1. **Foundation (this task):** workspace crate, egui shell, explicit demo mode,
+1. **Foundation (done):** workspace crate, egui shell, explicit demo mode,
    portable versioned config, basic models and tests. No live-data claims.
    Existing Jenkins and cargo coverage commands include every workspace member;
    the new GUI remains in coverage. No new badge or release workflow.
-2. **Windows network:** native `GetAdaptersAddresses`; preserve all unicast
-   addresses and prefix lengths, adapter identity/state, scope and provenance.
-   Add IPv6 before calling the collector complete. Test multiple NICs, VPN,
-   disconnected, no gateway, DHCP and link-local addresses. No localized
-   `ipconfig` parsing. Extend the model for per-section results and freshness.
-3. **Windows displays:** `GetDisplayConfigBufferSizes`, `QueryDisplayConfig` active
-   paths and `DisplayConfigGetDeviceInfo`. Resolve source and target indices with
+2. **Windows network (implemented, hardware validation pending):** native
+   `GetAdaptersAddresses` keeps every unicast IPv4/IPv6 address with its on-link
+   prefix, origin and duplicate-address state, plus adapter type/state,
+   `GetIfEntry2` hardware flag, gateways, DNS, DHCP, speed and MAC. No localized
+   `ipconfig` parsing. The model has per-section results; the GUI tracks freshness.
+   Still to test on hardware: multiple NICs, VPN, disconnected, no gateway, DHCP
+   and link-local addresses.
+3. **Windows displays (implemented, hardware validation pending):**
+   `GetDisplayConfigBufferSizes`, `QueryDisplayConfig` active paths and
+   `DisplayConfigGetDeviceInfo` (source/target names, advanced colour), plus
+   `GetDpiForMonitor` for OS scaling. Resolve source and target indices with
    bounds checks, virtual-mode flags and bounded retries on hotplug. Desktop source
    pixels and target active signal pixels are independent; refresh rate retains
    its rational value and displays to two decimals. DPI/logical coordinates and
    EDID preference must never substitute for active signal. Distinguish physical
    outputs from virtual/remote ones; unknown means unavailable.
-4. **Other platforms:** Linux now uses native `getifaddrs`, core Wayland outputs
-   and X11 RandR. Wayland leaves desktop size and scan format unavailable because
+4. **Other platforms:** Linux uses native `getifaddrs`, sysfs/procfs, core Wayland
+   outputs and X11 RandR; macOS and the BSDs share the `getifaddrs` network
+   collector. Wayland leaves desktop size and scan format unavailable because
    its core protocol does not expose them; X11 keeps CRTC and mode pixels separate.
-   Add CoreGraphics on macOS later. Keep FreeBSD CI compiling with a clearly
-   unsupported provider until implemented.
+   Add CoreGraphics displays on macOS later. FreeBSD CI compiles the shared Unix
+   network collector and reports displays as unavailable.
 5. **Operator validation and portable packaging:** real Windows hardware with
    1080p desktop/4K signal, equal modes, clone/extend, 59.94 Hz, rotated output,
    docking/hotplug, remote desktop, high DPI and a machine with several NICs.
@@ -87,8 +92,20 @@ Native API references to check during implementation:
 - [Microsoft DISPLAYCONFIG_VIDEO_SIGNAL_INFO](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_video_signal_info)
 
 Automated gates: workspace fmt, clippy, tests, rustdoc and whole-application
-coverage. Add recorded backend fixtures and focused parser/API translation tests
-as collectors land; mocked data alone cannot validate actual Windows signal timing.
+coverage. Native code copies values into plain records in `platform/classify.rs`;
+recorded Windows adapter and display-path fixtures exercise the translation on
+every host. Mocked data alone cannot validate actual Windows signal timing.
+
+## Windows overhaul validation
+
+On 2026-12-08, Linux fmt, workspace clippy with warnings denied, all-feature
+tests, rustdoc and whole-workspace coverage (86.12%, floor 75%) passed. Windows
+(`x86_64-pc-windows-gnu`) clippy passed with warnings denied; macOS and FreeBSD
+clippy passed. The full Stage Info test suite and `stage-info.exe --print` ran as
+Windows executables under Wine in the local cross image, exercising the real
+IP Helper, display-config, DPI and computer-name calls. Not yet validated: the
+window, clipboard and Direct3D 12 fallback on real Windows, and the hardware
+matrix in milestone 5.
 
 ## Foundation validation
 

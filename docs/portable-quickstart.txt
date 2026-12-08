@@ -4,11 +4,17 @@ Stage Info portable quick start
 Run stage-info (stage-info.exe on Windows). Use Refresh now, F5, or Ctrl+R to
 reload the network and display information without restarting the application.
 Values can be selected, and the copy buttons copy only the nearby value.
+Copy summary (Ctrl+Shift+C) copies everything as plain text.
 
-Stage Info is read-only and does not change network or display settings. Linux
-has live collection. Windows and macOS currently show an explicit unsupported
-message rather than demo data; use --demo only when you intentionally want the
-labelled sample view.
+Windows and Linux collect live network and display information. macOS shows
+network information; display details are not available there yet. Use --demo
+only when you intentionally want the labelled sample view.
 
+From a terminal, "stage-info --print" prints the same summary without opening a
+window. On Windows, if the window cannot open (virtual machine, remote desktop
+or missing graphics driver), Stage Info retries with Direct3D 12 automatically;
+"stage-info --renderer wgpu" forces it.
+
+Stage Info is read-only and does not change network or display settings.
 No installation, administrator access, Python, or external command is required.
 Optional stage-info.json preferences belong beside the executable.
