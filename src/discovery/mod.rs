@@ -233,6 +233,9 @@ pub struct State {
     pub viewing: Option<String>,
     /// Requests from other machines waiting for local consent, and outcomes.
     pub inbox: requests::Inbox,
+    /// The IPv4 change waiting for confirmation: request id, the new address
+    /// it must arrive on, and the flag the details server sets.
+    pub ipv4_confirm: Option<(String, Ipv4Addr, Arc<AtomicBool>)>,
 }
 
 impl State {
@@ -257,6 +260,7 @@ impl State {
             incompatible: BTreeMap::new(),
             viewing: None,
             inbox: requests::Inbox::default(),
+            ipv4_confirm: None,
         }
     }
 
@@ -511,6 +515,18 @@ impl Discovery {
         }
     }
 
+    /// Expect an `ipv4-confirm` for `id` over `address`; returns the flag it sets.
+    pub fn expect_ipv4_confirm(&self, id: &str, address: Ipv4Addr) -> Arc<AtomicBool> {
+        let flag = Arc::new(AtomicBool::new(false));
+        self.state().ipv4_confirm = Some((id.to_string(), address, Arc::clone(&flag)));
+        flag
+    }
+
+    /// Record a request's outcome for the requester (from any thread).
+    pub fn reporter(&self) -> Reporter {
+        Reporter(Arc::clone(&self.shared))
+    }
+
     /// Our identity as other machines see it.
     pub fn local(&self) -> Identity {
         self.state().local.clone()
@@ -556,6 +572,26 @@ impl Discovery {
                 let _ = worker.join();
             }
         }
+    }
+}
+
+/// Reports request outcomes into the shared state from worker threads.
+#[derive(Clone)]
+pub struct Reporter(Arc<Shared>);
+
+impl Reporter {
+    pub fn set(&self, id: &str, outcome: requests::Outcome) {
+        self.0.lock().inbox.set(id, outcome);
+    }
+
+    /// Current addresses to reach a machine (they change after an IP change).
+    pub fn peer_targets(&self, id: &str) -> Vec<SocketAddr> {
+        self.0
+            .lock()
+            .peers
+            .get(id)
+            .map(Peer::targets)
+            .unwrap_or_default()
     }
 }
 

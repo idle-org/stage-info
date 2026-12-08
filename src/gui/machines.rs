@@ -35,6 +35,8 @@ pub(super) struct Row {
     details_error: Option<String>,
     /// Received values that were not understood (see [`NOT_UNDERSTOOD`]).
     dropped: usize,
+    /// "Change IP address…" is plausible for this machine.
+    can_change_ip: bool,
 }
 
 /// Quiet note for a machine whose details were partly not understood.
@@ -169,6 +171,7 @@ fn demo_rows() -> Vec<Row> {
         details_error: (status != PeerStatus::Online)
             .then(|| "no answer (offline, or blocked by a firewall)".into()),
         dropped: 0,
+        can_change_ip: id == "demo1",
     };
     vec![
         make(
@@ -228,6 +231,8 @@ impl App {
                 summary: peer.details.as_ref().map(summarize),
                 details_error: peer.details_error.clone(),
                 dropped: peer.details_dropped,
+                can_change_ip: peer.status(now) == PeerStatus::Online
+                    && super::net_change::plausible(&peer.identity, peer.details.as_ref()),
             })
             .collect()
     }
@@ -594,6 +599,10 @@ fn peer_menu(response: &egui::Response, row: &Row, actions: &mut Actions) {
             });
             ui.close_menu();
         }
+        if row.can_change_ip && ui.button("Change IP address…").clicked() {
+            actions.change_ip = Some(row.id.clone());
+            ui.close_menu();
+        }
         ui.separator();
         if ui.button("Forget until seen again").clicked() {
             actions.forget = Some(row.id.clone());
@@ -751,6 +760,14 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                     {
                         actions.remote_launch = Some((row.id.clone(), relaunch));
                     }
+                }
+                if row.can_change_ip
+                    && ui
+                        .button("Change IP address…")
+                        .on_hover_text("Asks that computer; someone there must accept")
+                        .clicked()
+                {
+                    actions.change_ip = Some(row.id.clone());
                 }
                 details
             })

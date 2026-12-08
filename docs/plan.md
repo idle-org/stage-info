@@ -28,7 +28,20 @@ and only after **local consent** on the target (30 s dialog, one request at a
 time, 5 s rate limit), because discovery has no authentication. Open file names
 (the followed presentation) are shared only with the opt-in setting. The
 consent/request mechanism (`discovery/requests.rs`) is the one the remote IP
-change must reuse.
+change reuses.
+
+**Remote IPv4 change** (built from [tasks/remote-ip-change.md](tasks/remote-ip-change.md)):
+Windows only, IPv4 only. Elevation model (owner's choice): Stage Info itself
+must run as administrator and the off-by-default setting must be on; no UAC
+per change, no service, no scheduled task, no stored credentials. Every request
+needs local consent on the target (60 s dialog). The target journals the
+previous settings, applies them with `netsh` argument lists (only the exit
+status is used: IP Helper has no call to switch an adapter between DHCP and
+static, and netsh avoids mixing two mechanisms for apply and restore), keeps
+them only when confirmed over the new address within 60 s, and restores on
+timeout, link loss, close, or at the next start. Offered only for online
+Windows peers advertising `ipv4-change` with an eligible adapter; never with
+demo data.
 
 Configuration mutations are deliberately outside the current application. Windows
 exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page)
@@ -38,7 +51,8 @@ live output. Do not add general setters to the information tabs. Any change must
 test the mode with `CDS_TEST`, require an explicit apply action, show a
 confirmation countdown and automatically restore the previous configuration.
 Network changes need elevation handling, complete address/gateway/DNS semantics
-and a tested rollback path; until those exist, network settings stay read-only.
+and a tested rollback path. The local Network tab stays read-only; the one
+network change is the remote IPv4 change below.
 
 The single exception (Windows, requested by operators) is **Match desktop to
 signal**: when an output's desktop and active signal differ, resize that desktop
@@ -134,8 +148,6 @@ needs; until it is built and validated, everything above stays as stated.
 - [Separate repository](tasks/separate-repository.md): move Stage Info out of
   this workspace with its history, keeping users' files, binary and protocol.
 
-- [Remote IP change with rollback](tasks/remote-ip-change.md): local consent,
-  elevation, target-driven rollback and a journal.
 
 ## Show applications validation
 
@@ -150,6 +162,21 @@ entries. Not yet checked on Windows hardware: launching and restarting
 PowerPoint Video Monitor (portable bundle and installed), a monitor that ignores
 `WM_CLOSE`, the remote consent flow between two PCs, and the executable names
 of vMix, Resolume Avenue and Companion 4/5 (only third-party sources).
+
+## Remote IP change validation
+
+Validation, plausibility warnings, the journal (round trip, unsupported
+version, damaged files), netsh argument lists, the target state machine (keep,
+timeout, link loss, close, Windows refusing, failed restore, restore on start)
+with a fake backend, the consent request and "confirm only over the new
+address" over loopback TCP are tested on every host; Windows clippy and the
+suite under Wine pass. Real changes cannot be validated under Wine.
+Hardware checklist (two Windows PCs on a switch, target run as administrator):
+change within the subnet; move to a subnet the requester cannot reach (must roll
+back unless a manual peer on that subnet confirms); bad gateway; DHCP to static
+and back; refuse at the target; Stage Info not elevated (not offered); kill
+Stage Info during the window (restored at next start); unplug the cable during
+the window; a second address on the adapter; Windows 10 and 11.
 
 ## Discovery protocol policy
 

@@ -16,6 +16,7 @@ are exercised by Rust tests.
 | `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 only |
 | `allow_remote_launch` | Optional boolean | Let other machines ask (with consent here) to start or restart PowerPoint Video Monitor; Windows only; default `false`. v3 only |
 | `share_app_titles` | Optional boolean | Share what show applications have open (the followed presentation name); default `false`. v3 only |
+| `allow_remote_network_changes` | Optional boolean | Let other machines ask (with consent here) to change this computer's IPv4 settings; Windows only, and only offered while Stage Info runs as administrator; default `false`. v3 only |
 
 Unknown fields, invalid enum values or entries, an over-long role, malformed JSON
 and missing versions are errors. A missing implicit file means defaults; a missing
@@ -23,7 +24,8 @@ explicit file is an error. Read or validation errors are shown in the GUI, which
 opens with defaults and then never writes that file, so the original can be fixed.
 
 **Migration.** A v2 file has the same fields without `recent_roles`,
-`allow_remote_launch` and `share_app_titles` (rejected there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
+`allow_remote_launch`, `share_app_titles` and `allow_remote_network_changes`
+(rejected there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
 `network`, `displays`) is read as v2 with the new fields at their defaults. It is
 rewritten as v3 only when the user saves a change. v3 files are not readable by
 Stage Info 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
@@ -60,9 +62,10 @@ Stage Info copies) can share them. Text is UTF-8 JSON.
 ### Versioning and phase
 
 Every message carries `app` (`"stage-info"`) and `protocol`, the **major**
-version (`2`). The identity also carries `minor` (`1` today) and `capabilities`.
+version (`2`). The identity also carries `minor` (`2` today) and `capabilities`.
 Minor 1 added the `applications` section, the `app-launch` capability and the
-`app-launch`/`request-status` requests.
+`app-launch`/`request-status` requests; minor 2 added adapters' `if_index`, the
+`ipv4-change` capability and the `ipv4-change`/`ipv4-confirm` requests.
 
 - A different major is incompatible: the machine is named, with its protocol,
   in the "different Stage Info version" notice and is not interpreted further.
@@ -122,7 +125,8 @@ unavailable or unknown), `addresses` (IP strings, most useful first, at most
 letters, digits or `-`; others are ignored). A capability says the machine
 offers an optional feature *now*; requests for it are only sent to machines that
 list it. Defined: `app-launch` (minor 1), offered only on Windows while
-`allow_remote_launch` is on.
+`allow_remote_launch` is on; `ipv4-change` (minor 2), offered only on Windows
+while `allow_remote_network_changes` is on and Stage Info runs elevated.
 
 ### Beacon and mDNS
 
@@ -162,7 +166,8 @@ Addresses carry `ip`, `prefix` (0–32 IPv4, 0–128 IPv6), `origin` (`manual`,
 `dhcp`, `link_local`, `router_advertisement`, `other`) and `conflict`; adapters
 carry `name`, `description`, `kind` (`ethernet`, `wi_fi`, `cellular`, `tunnel`,
 `virtual`, `other`), `state` (`up`, `down`, `unknown`), `mac`, `dhcp`,
-`gateways`, `dns`, `speed_bps` (bits per second) and `addresses`; displays carry
+`gateways`, `dns`, `speed_bps` (bits per second), `addresses` and `if_index`
+(the operating system's interface index, Windows only, else `null`); displays carry
 `desktop`/`signal` as `[width, height]` pixels, `position` as `[x, y]`, and
 `refresh_rate` as an exact `numerator`/`denominator` (non-zero) fraction in Hz,
 plus the other fields of the example. Unknown values are `null`.
@@ -189,6 +194,23 @@ of the last is refused. Send them only to machines listing the capability.
 - `{"type":"request-status","request_id":…}` polls an outcome; the requester
   polls every second for up to 2 minutes.
 
+- `{"type":"ipv4-change","request_id":…,"if_index":12,"adapter":"Ethernet",
+  "settings":{"dhcp":false,"addresses":[["10.0.0.12",24]],"gateway":"10.0.0.1"|null,
+  "dns":["10.0.0.53"]},"from_name":…,"from_role":…}`. IPv4 only. `adapter` must
+  match the name (first 64 characters) of the adapter with that index in the
+  target's current reading, which must be connected Ethernet, Wi-Fi or
+  unclassified (not virtual, VPN or disconnected). Settings follow the journal's
+  `previous` shape below: one address with prefix 8–30, not the network or
+  broadcast address; an optional gateway inside that subnet; at most two DNS
+  servers; or `{"dhcp":true,"addresses":[],"gateway":null,"dns":[]}`. Consent
+  waits 60 s. After applying, the target keeps the change only if
+  `{"type":"ipv4-confirm","request_id":…}` reaches it **over the new address**
+  within 60 s (for DHCP, any address); otherwise, if the link drops, or if Stage
+  Info closes, it restores the journal. The requester polls `request-status` on
+  the old address during consent, then sends `ipv4-confirm` to the new address
+  every second. Final states: `done` (kept) or `failed` (rolled back, with the
+  reason, or not restorable, with the previous values written out).
+
 Both are answered with `{"type":"request-status","request_id":…,"state":…,
 "detail":"…"}`, where `state` is `waiting_consent`, `working`, `done`,
 `refused`, `failed` or `unknown` (unknown id; the last 16 outcomes are kept).
@@ -208,6 +230,30 @@ summary, the snapshot is not a file export or import format.
 
 The [protocol 1 examples](examples/stage-info-info-v1.json) are kept to test
 that a protocol 1 peer produces the incompatibility notice, not a crash.
+
+## Network rollback journal
+
+`stage-info-network-rollback.json`, beside the executable, exists only while an
+accepted IP change is unconfirmed (or could not be restored). It is written
+atomically (temporary file renamed) **before** anything is changed; the
+[example](examples/stage-info-network-rollback-v1.json) is exercised by tests.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | Required integer | `1`; any other version is reported ("restore the settings by hand"), never interpreted |
+| `if_index` | Required integer | Windows interface index of the adapter |
+| `adapter` | Required string | Adapter name, for messages |
+| `previous` | Required object | `dhcp` (boolean), `addresses` (list of `["IPv4", prefix]`; empty with DHCP), `gateway` (IPv4 or `null`), `dns` (list of IPv4 in order; empty means from DHCP or none) |
+| `deadline_unix` | Required integer | Seconds since 1970-01-01 UTC when the confirmation window ends |
+
+Unknown fields are rejected. The journal is deleted when the change is kept or
+restored. At start-up, any journal means a change was never confirmed (crash,
+power loss, kill): Stage Info restores it before anything else, deletes it and
+shows a notice; if restoring fails the journal stays and the notice gives the
+previous values. Only IPv4 is recorded (IPv6 stays read-only); gateway metrics
+and DHCP-provided DNS overrides are not recorded. Settings are applied with
+`netsh interface ipv4 set|add address|dnsservers` argument lists using the
+interface index; only its exit status is used.
 
 ## Clipboard values
 

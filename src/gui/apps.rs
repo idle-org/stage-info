@@ -21,7 +21,7 @@ use std::{
 const REMOTE_DEADLINE: Duration = Duration::from_secs(120);
 
 /// Progress of a request sent to another machine: outcome and whether final.
-type Progress = Arc<Mutex<(Outcome, bool)>>;
+pub(super) type Progress = Arc<Mutex<(Outcome, bool)>>;
 
 pub(super) struct AppsUi {
     backend: Box<dyn Backend>,
@@ -105,11 +105,14 @@ fn outcome_for(job: &Job) -> Outcome {
 impl App {
     /// Capabilities this machine offers others, from the opt-in setting.
     pub(super) fn capabilities(&self) -> Vec<String> {
+        let mut capabilities = Vec::new();
         if apps::LAUNCH_SUPPORTED && self.config.allow_remote_launch && !self.demo {
-            vec![requests::APP_LAUNCH.to_string()]
-        } else {
-            Vec::new()
+            capabilities.push(requests::APP_LAUNCH.to_string());
         }
+        if self.network_change_offered() {
+            capabilities.push(crate::platform::net_change::CAPABILITY.to_string());
+        }
+        capabilities
     }
 
     /// Local list (Overview): running applications, launch buttons, settings.
@@ -335,10 +338,21 @@ impl App {
                         }
                     });
                 });
-            if let (Some(accept), Some(discovery)) = (decision, &self.discovery) {
-                let accepted = discovery.state().inbox.decide(accept);
+            let accepted = match (decision, &self.discovery) {
+                (Some(accept), Some(discovery)) => discovery.state().inbox.decide(accept),
+                _ => None,
+            };
+            if accepted
+                .as_ref()
+                .is_some_and(|i| matches!(i.action, Action::Ipv4Change { .. }))
+            {
                 if let Some(incoming) = accepted {
-                    let Action::AppLaunch { app, relaunch } = &incoming.action;
+                    self.start_ipv4_change(incoming);
+                }
+            } else if let (Some(incoming), Some(discovery)) = (accepted, &self.discovery)
+                && let Action::AppLaunch { app, relaunch } = &incoming.action
+            {
+                {
                     let backend = self.apps.backend.as_ref();
                     let job = match apps::entry(app) {
                         _ if self.apps.job.is_some() => None,

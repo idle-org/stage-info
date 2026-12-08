@@ -197,6 +197,10 @@ pub struct Network {
     pub speed_bps: Option<u64>,
     #[serde(default, deserialize_with = "crate::tolerant::list")]
     pub addresses: Vec<Address>,
+    /// Operating-system interface index (Windows `IfIndex`): identifies the
+    /// adapter in change requests together with its name. Protocol 2 minor 2.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub if_index: Option<u32>,
 }
 
 impl Network {
@@ -213,6 +217,7 @@ impl Network {
             dns: Vec::new(),
             speed_bps: None,
             addresses: Vec::new(),
+            if_index: None,
         }
     }
 
@@ -645,6 +650,7 @@ pub fn demo() -> Snapshot {
                 gateways: vec![IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))],
                 dns: vec![IpAddr::V4(Ipv4Addr::new(192, 0, 2, 53))],
                 speed_bps: Some(1_000_000_000),
+                if_index: Some(12),
                 addresses: vec![
                     address(Ipv4Addr::new(192, 0, 2, 10), 24, AddressOrigin::Manual),
                     address(Ipv4Addr::new(198, 51, 100, 42), 24, AddressOrigin::Manual),
@@ -661,6 +667,7 @@ pub fn demo() -> Snapshot {
                 gateways: vec![IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1))],
                 dns: vec![IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1))],
                 speed_bps: Some(866_700_000),
+                if_index: Some(18),
                 addresses: vec![address(
                     Ipv4Addr::new(203, 0, 113, 27),
                     24,
@@ -677,6 +684,7 @@ pub fn demo() -> Snapshot {
                 gateways: vec![],
                 dns: vec![],
                 speed_bps: Some(100_000_000),
+                if_index: Some(23),
                 addresses: vec![address(
                     Ipv4Addr::new(169, 254, 20, 7),
                     16,

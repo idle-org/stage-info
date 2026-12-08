@@ -5,7 +5,7 @@
   "app": "stage-info",
   "capabilities": [],
   "id": "3f9a1c0d5e7b2a41",
-  "minor": 1,
+  "minor": 2,
   "name": "EXAMPLE-PLAYBACK-1",
   "os": "windows",
   "port": 47474,
@@ -162,6 +162,7 @@
           "gateways": [
             "192.0.2.1"
           ],
+          "if_index": 12,
           "kind": "ethernet",
           "mac": "00:00:5E:00:53:01",
           "name": "Ethernet — example show network",
@@ -185,6 +186,7 @@
           "gateways": [
             "203.0.113.1"
           ],
+          "if_index": 18,
           "kind": "wi_fi",
           "mac": "00:00:5E:00:53:02",
           "name": "Wi-Fi — example venue network",
@@ -204,6 +206,7 @@
           "dhcp": true,
           "dns": [],
           "gateways": [],
+          "if_index": 23,
           "kind": "ethernet",
           "mac": "00:00:5E:00:53:03",
           "name": "USB Ethernet — example adapter without DHCP answer",
@@ -216,6 +219,7 @@
           "dhcp": null,
           "dns": [],
           "gateways": [],
+          "if_index": null,
           "kind": "ethernet",
           "mac": null,
           "name": "Ethernet 3 — example unplugged adapter",

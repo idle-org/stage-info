@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Remote IP change (Windows).** From a machine card, **Change IP address…**
+  asks another computer to change one adapter's IPv4 settings (address, prefix,
+  gateway, DNS, or DHCP). Only when that computer runs Stage Info as
+  administrator with its new off-by-default setting on, and someone there
+  accepts. It journals the previous settings in
+  `stage-info-network-rollback.json`, applies them, and restores them unless
+  confirmed over the new address within 60 s (also on link loss, close, or at
+  the next start). Protocol 2 minor 2 adds adapters' `if_index` and the
+  `ipv4-change`/`ipv4-confirm` requests; preferences v3 gain
+  `allow_remote_network_changes`. Tested with a fake backend, over loopback and
+  under Wine; real changes still need the Windows hardware checklist in the plan.
 - **Show applications.** Every computer reports running show software from a
   fixed catalog (PowerPoint, PowerPoint Video Monitor with its `/status` check,
   MPC-HC, VLC, vMix, Companion, OBS, Resolume, ProPresenter, pympress, Zoom) on
@@ -22,8 +33,6 @@
 - Machines tab: each card now lists the machine's connected adapters with
   IPv4 address and prefix, and every output's size and refresh rate, with
   desktop/signal differences in amber (from its last shared reading).
-- Planned: requesting an IP address change with automatic rollback is specified
-  in [tasks/remote-ip-change.md](tasks/remote-ip-change.md) for a later session.
 - **Discovery protocol 2 (deliberate break).** Machines running 0.8.9 or older
   (protocol 1) and this version see each other only as "different Stage Info
   version" until all are updated. In exchange, missing, unknown or invalid

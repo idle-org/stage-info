@@ -4,6 +4,7 @@ mod apps;
 mod capture;
 mod display_match;
 mod machines;
+mod net_change;
 
 use crate::{
     config::{Config, ROLE_MAX_CHARS, Tab, clean_role},
@@ -57,6 +58,8 @@ struct Actions {
     match_display: Option<display_match::MatchRequest>,
     /// Ask a machine to start (`false`) or restart (`true`) PowerPoint Video Monitor.
     remote_launch: Option<(String, bool)>,
+    /// Open the "Change IP address" form for this machine.
+    change_ip: Option<String>,
 }
 
 pub struct App {
@@ -84,6 +87,7 @@ pub struct App {
     capture: Option<capture::Capture>,
     display_match: display_match::DisplayMatch,
     apps: apps::AppsUi,
+    net: net_change::NetChangeUi,
 }
 
 impl App {
@@ -113,7 +117,10 @@ impl App {
             capture: None,
             display_match: display_match::DisplayMatch::default(),
             apps: apps::AppsUi::default(),
+            net: net_change::NetChangeUi::default(),
         };
+        // Before anything else: undo a network change that was never confirmed.
+        app.restore_network_journal();
         app.refresh();
         app
     }
@@ -213,6 +220,7 @@ impl App {
     /// used when the window closes.
     pub fn shutdown(&mut self) {
         self.restore_unconfirmed();
+        self.undo_network_change();
         if let Some(discovery) = self.discovery.take() {
             discovery.stop();
         }
@@ -381,12 +389,15 @@ impl App {
                                 self.machines_strip(ui, &mut actions);
                             }
                             Tab::Machines => self.machines_tab(ui, &mut actions),
-                            Tab::Network => network_details(
-                                ui,
-                                &self.snapshot,
-                                &mut self.show_disconnected,
-                                &mut actions,
-                            ),
+                            Tab::Network => {
+                                network_details(
+                                    ui,
+                                    &self.snapshot,
+                                    &mut self.show_disconnected,
+                                    &mut actions,
+                                );
+                                self.network_change_setting(ui);
+                            }
                             Tab::Displays => {
                                 display_details(ui, &self.snapshot, offer, &mut actions)
                             }
@@ -404,6 +415,10 @@ impl App {
             self.request_remote_launch(id, relaunch);
         }
         self.applications_frame(ctx);
+        if let Some(id) = actions.change_ip.take() {
+            self.open_change_form(&id);
+        }
+        self.network_change_frame(ctx);
         if let Some(tab) = actions.tab {
             self.tab = tab;
         }
@@ -634,6 +649,7 @@ impl App {
 
     fn notices(&mut self, ui: &mut egui::Ui) {
         self.match_notice(ui);
+        self.network_notices(ui);
         if self.demo {
             banner(
                 ui,
@@ -1524,6 +1540,7 @@ mod tests {
             show_disconnected: false,
             capture: None,
             display_match: display_match::DisplayMatch::default(),
+            net: net_change::NetChangeUi::default(),
             apps: apps::AppsUi::default(),
         }
     }

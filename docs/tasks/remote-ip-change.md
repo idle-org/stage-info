@@ -1,6 +1,6 @@
 # Task: request an IP address change from the Machines tab, with automatic rollback
 
-Status: **not started**. Written 2026-12-08 for a separate agent session.
+Status: **built** 2026-12-08 (protocol 2 minor 2; owner chose run-as-administrator with an opt-in setting). Written 2026-12-08 for a separate agent session.
 Owner of the decision to build it: the repository owner (requested it).
 
 ## Goal

@@ -123,6 +123,12 @@ machine allows it and someone there accepts. Detection uses a process snapshot
 (Windows) or `/proc` (Linux); macOS reports it unavailable. See the
 [manual](manual.md#show-applications).
 
+**Remote IP change (Windows).** A machine running Stage Info as administrator,
+with its off-by-default setting on, can be asked from the Machines tab to change
+one adapter's IPv4 settings. Someone there must accept; the previous settings
+are journalled first and restored automatically unless the requester reaches
+the new address within 60 s. See the [manual](manual.md#changing-another-computers-ip-address-windows).
+
 ## Windows behavior
 
 - Adapters come from `GetAdaptersAddresses`; `GetIfEntry2` identifies software

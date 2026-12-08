@@ -258,7 +258,13 @@ fn details_server(shared: &Shared) -> Result<(), String> {
 }
 
 /// Answer a request type other than `query`.
-fn answer(shared: &Shared, kind: &str, body: &serde_json::Value, from: SocketAddr) -> Vec<u8> {
+fn answer(
+    shared: &Shared,
+    kind: &str,
+    body: &serde_json::Value,
+    from: SocketAddr,
+    reached: SocketAddr,
+) -> Vec<u8> {
     use super::requests::{self, Outcome};
     let mut state = shared.lock();
     match kind {
@@ -279,12 +285,45 @@ fn answer(shared: &Shared, kind: &str, body: &serde_json::Value, from: SocketAdd
             };
             requests::status_line(&id, &outcome)
         }
+        "ipv4-change" => {
+            let id = body
+                .get("request_id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| wire::is_capability(id))
+                .unwrap_or("invalid")
+                .to_string();
+            if !state.local.offers(crate::platform::net_change::CAPABILITY) {
+                let refused = Outcome::Refused("network changes are not allowed there".into());
+                return requests::status_line(&id, &refused);
+            }
+            let now = Instant::now();
+            let outcome =
+                match requests::parse_ipv4_change(body, from, now, state.local_snapshot.as_ref()) {
+                    Ok(incoming) => state.inbox.receive(incoming, now),
+                    Err(reason) => Outcome::Refused(reason),
+                };
+            requests::status_line(&id, &outcome)
+        }
         "request-status" => {
             let id = body
                 .get("request_id")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
             state.inbox.expire(Instant::now());
+            requests::status_line(id, &state.inbox.status(id))
+        }
+        "ipv4-confirm" => {
+            let id = body
+                .get("request_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            // Only a confirmation that reached us over the new address counts.
+            if let Some((expected, address, flag)) = &state.ipv4_confirm
+                && expected == id
+                && reached.ip() == std::net::IpAddr::V4(*address)
+            {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             requests::status_line(id, &state.inbox.status(id))
         }
         other => wire::unsupported_line(other),
@@ -308,9 +347,13 @@ fn serve(shared: &Shared, mut stream: TcpStream) -> io::Result<()> {
             let state = shared.lock();
             wire::encode_info(&state.local, state.local_snapshot.as_ref())
         }
-        Ok(wire::Request::Other { kind, body }) => {
-            answer(shared, &kind, &body, stream.peer_addr()?)
-        }
+        Ok(wire::Request::Other { kind, body }) => answer(
+            shared,
+            &kind,
+            &body,
+            stream.peer_addr()?,
+            stream.local_addr()?,
+        ),
         // Another major protocol: answer with our identity only, so the other
         // side names this machine in its "different version" notice.
         Err(wire::Rejected::Incompatible { .. }) => wire::encode_info(&shared.lock().local, None),

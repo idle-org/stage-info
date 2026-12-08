@@ -141,6 +141,8 @@ unsafe fn read_adapters(head: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<RawAdapter>
             // SAFETY: `Flags` is the plain-integer view of the union.
             dhcp_enabled: unsafe { a.Anonymous2.Flags } & IP_ADAPTER_DHCP_ENABLED != 0,
             transmit_speed: a.TransmitLinkSpeed,
+            // SAFETY: plain-integer view of the union, always valid.
+            if_index: unsafe { a.Anonymous1.Anonymous.IfIndex },
             ..RawAdapter::default()
         };
         let mut unicast = a.FirstUnicastAddress;

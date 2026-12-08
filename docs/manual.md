@@ -124,6 +124,25 @@ a dialog on that computer, and nothing happens unless someone there clicks
 presentation names are only shared when **Share open presentation names with
 other machines** is ticked.
 
+### Changing another computer's IP address (Windows)
+
+To move a playback PC onto the show subnet from where you sit: on **that**
+computer, start Stage Info **as administrator** (right-click, *Run as
+administrator*) and tick **Let other machines ask to change this computer's IP
+addresses** on the Network tab (off by default). Its card then offers
+**Change IP address…**. Pick the adapter, type the address, prefix (or mask),
+optional gateway and DNS, or choose DHCP. Stage Info warns when the address is
+already used, or when this computer has no address in the new subnet.
+
+Someone at the other computer must click **Accept** within 60 s. It then
+writes down its current settings, applies the new ones, and keeps them only if
+this computer reaches it on the new address within 60 s. Otherwise, if its
+cable is unplugged, or if Stage Info is closed meanwhile, it puts the old
+settings back by itself; after a crash or power cut it does so at the next
+start. The person there can also click **Keep it now** or **Undo now**. When the
+new subnet is not reachable from here, the new address is added as a manual
+machine once the change is kept.
+
 Untick sharing on untrusted networks: anyone on the local network can read what
 Stage Info shares. Everything else keeps working with sharing off.
 

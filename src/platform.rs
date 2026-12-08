@@ -7,6 +7,7 @@ use crate::model::Snapshot;
 pub mod apps;
 pub mod classify;
 pub mod display_mode;
+pub mod net_change;
 
 #[cfg(unix)]
 mod unix_net;

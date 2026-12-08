@@ -163,6 +163,7 @@ pub struct RawAdapter {
     pub gateways: Vec<Vec<u8>>,
     pub dns: Vec<Vec<u8>>,
     pub transmit_speed: u64,
+    pub if_index: u32,
 }
 
 const IF_TYPE_ETHERNET_CSMACD: u32 = 6;
@@ -268,6 +269,7 @@ pub fn network_from_adapter(raw: &RawAdapter) -> Option<Network> {
         .then(|| raw.description.clone());
     network.mac = mac_label(&raw.mac);
     network.dhcp = Some(raw.dhcp_enabled);
+    network.if_index = (raw.if_index != 0).then_some(raw.if_index);
     network.gateways = raw
         .gateways
         .iter()
@@ -569,6 +571,7 @@ mod tests {
                     sockaddr_v6("fec0:0:0:ffff::1".parse().unwrap()),
                 ],
                 transmit_speed: 1_000_000_000,
+                if_index: 12,
             },
             RawAdapter {
                 friendly_name: "Wi-Fi".into(),

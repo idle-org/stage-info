@@ -69,6 +69,10 @@ pub struct Config {
     /// Share what show applications have open (e.g. the presentation name).
     #[serde(default)]
     pub share_app_titles: bool,
+    /// Let other machines ask (with consent here) to change this computer's
+    /// IPv4 settings. Windows only, needs Stage Info run as administrator.
+    #[serde(default)]
+    pub allow_remote_network_changes: bool,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +95,7 @@ impl Default for Config {
             recent_roles: Vec::new(),
             allow_remote_launch: false,
             share_app_titles: false,
+            allow_remote_network_changes: false,
         }
     }
 }
@@ -126,7 +131,12 @@ impl Config {
             }
             Some(2) => {
                 // v2 → v3 migration: identical fields, without recent roles.
-                for field in ["recent_roles", "allow_remote_launch", "share_app_titles"] {
+                for field in [
+                    "recent_roles",
+                    "allow_remote_launch",
+                    "share_app_titles",
+                    "allow_remote_network_changes",
+                ] {
                     if value.get(field).is_some() {
                         return Err(format!("{field} needs config version 3"));
                     }

@@ -19,7 +19,7 @@ pub const APP: &str = "stage-info";
 /// Major protocol: a different major is incompatible and only named in a notice.
 pub const PROTOCOL: u32 = 2;
 /// Minor protocol: additive changes only; a higher minor is always readable.
-pub const MINOR: u32 = 1;
+pub const MINOR: u32 = 2;
 pub const MAX_DATAGRAM: usize = 1200;
 pub const MAX_INFO: usize = 512 * 1024;
 pub const MAX_ADDRESSES: usize = 32;

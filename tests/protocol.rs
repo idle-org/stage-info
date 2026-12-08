@@ -377,3 +377,77 @@ fn remote_launch_request_needs_consent_over_loopback() {
     );
     target.stop();
 }
+
+/// An IP change request waits for consent, and only a confirmation that
+/// reaches the target over the new address counts.
+#[test]
+fn ipv4_change_confirmation_must_arrive_over_the_new_address() {
+    use stage_info::{
+        discovery::{
+            Discovery, Identity, Ports, ask,
+            requests::{self, Outcome},
+        },
+        platform::net_change::{self, parse_form},
+    };
+    use std::{
+        sync::atomic::Ordering,
+        time::{Duration, Instant},
+    };
+    let free_port = || {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let details = free_port();
+    let target = Discovery::start(
+        Identity {
+            id: "target".into(),
+            name: "TARGET".into(),
+            ..Identity::default()
+        },
+        &[],
+        Ports {
+            mdns: vec![],
+            beacon: vec![free_port()],
+            details: vec![details],
+        },
+    );
+    target.set_snapshot(&demo());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while target.local().port != details {
+        assert!(Instant::now() < deadline, "details server never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let old: std::net::SocketAddr = format!("127.0.0.1:{details}").parse().unwrap();
+    let requester = Identity {
+        name: "REQ".into(),
+        ..Identity::default()
+    };
+    let adapter = demo().networks()[0].name.clone();
+    let settings = parse_form(false, "10.0.0.12", "24", "", "").unwrap();
+    let send = |id: &str| {
+        let line = requests::ipv4_change_line(id, 12, &adapter, &settings, &requester);
+        Outcome::from_reply(&ask(&[old], &line).unwrap())
+    };
+    assert!(send("r1").label().contains("not allowed"));
+    target.set_capabilities(vec![net_change::CAPABILITY.into()]);
+    assert_eq!(send("r2"), Outcome::WaitingConsent);
+    assert!(target.state().inbox.decide(true).is_some());
+    // The "new address" in this test is 127.0.0.2 (loopback /8).
+    let flag = target.expect_ipv4_confirm("r2", "127.0.0.2".parse().unwrap());
+    let confirm = requests::ipv4_confirm_line("r2");
+    ask(&[old], &confirm).unwrap();
+    assert!(
+        !flag.load(Ordering::Relaxed),
+        "the old address does not count"
+    );
+    let new: std::net::SocketAddr = format!("127.0.0.2:{details}").parse().unwrap();
+    if ask(&[new], &confirm).is_ok() {
+        assert!(flag.load(Ordering::Relaxed));
+    }
+    let wrong = requests::ipv4_confirm_line("other");
+    let _ = ask(&[new], &wrong);
+    target.stop();
+}

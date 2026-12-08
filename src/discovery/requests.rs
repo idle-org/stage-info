@@ -17,6 +17,8 @@ use std::{
 pub const APP_LAUNCH: &str = "app-launch";
 /// How long the consent dialog waits before refusing.
 pub const CONSENT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Consent timeout for network changes: someone may need to walk to the machine.
+pub const IPV4_CONSENT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Minimum time between two accepted-for-consent requests.
 pub const MIN_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_OUTCOMES: usize = 16;
@@ -91,6 +93,22 @@ impl Outcome {
 pub enum Action {
     /// Launch, or (when `relaunch`) close and start again, a catalog entry.
     AppLaunch { app: String, relaunch: bool },
+    /// Change the IPv4 settings of the adapter with this index and name.
+    Ipv4Change {
+        if_index: u32,
+        adapter: String,
+        settings: crate::platform::net_change::Ipv4Settings,
+    },
+}
+
+impl Action {
+    /// How long the consent dialog waits.
+    pub fn timeout(&self) -> Duration {
+        match self {
+            Self::AppLaunch { .. } => CONSENT_TIMEOUT,
+            Self::Ipv4Change { .. } => IPV4_CONSENT_TIMEOUT,
+        }
+    }
 }
 
 /// A request waiting for local consent.
@@ -118,11 +136,20 @@ impl Incoming {
                     format!("{} asks to start {name} on this computer.", self.from)
                 }
             }
+            Action::Ipv4Change {
+                adapter, settings, ..
+            } => format!(
+                "{} asks to change {adapter} to {}. If the change is not confirmed over the new address within {} s, it is undone.",
+                self.from,
+                settings.label(),
+                crate::platform::net_change::CONFIRM_WINDOW.as_secs()
+            ),
         }
     }
 
     pub fn seconds_left(&self, now: Instant) -> u64 {
-        CONSENT_TIMEOUT
+        self.action
+            .timeout()
             .saturating_sub(now.saturating_duration_since(self.received))
             .as_secs()
     }
@@ -158,7 +185,7 @@ impl Inbox {
     /// Refuse a request nobody answered in time.
     pub fn expire(&mut self, now: Instant) {
         if let Some(pending) = &self.pending
-            && now.saturating_duration_since(pending.received) >= CONSENT_TIMEOUT
+            && now.saturating_duration_since(pending.received) >= pending.action.timeout()
         {
             let id = pending.id.clone();
             self.pending = None;
@@ -213,6 +240,91 @@ fn request_id(body: &Value) -> Option<String> {
     wire::is_capability(&id).then_some(id)
 }
 
+fn requester(body: &Value, from: SocketAddr) -> String {
+    let name = text(body, "from_name");
+    let role = crate::config::clean_role(&text(body, "from_role"));
+    match (role.is_empty(), name.is_empty()) {
+        (false, false) => format!("{role} ({name}, {})", from.ip()),
+        (true, false) => format!("{name} ({})", from.ip()),
+        _ => format!("A machine at {}", from.ip()),
+    }
+}
+
+/// Interpret an `ipv4-change` request against this machine's current reading:
+/// the adapter must exist with the same index and name and be eligible.
+pub fn parse_ipv4_change(
+    body: &Value,
+    from: SocketAddr,
+    now: Instant,
+    local: Option<&crate::model::Snapshot>,
+) -> Result<Incoming, String> {
+    use crate::platform::net_change::{self, Ipv4Settings};
+    let id = request_id(body).ok_or("invalid request id")?;
+    let if_index = body
+        .get("if_index")
+        .and_then(Value::as_u64)
+        .and_then(|i| u32::try_from(i).ok())
+        .ok_or("missing adapter index")?;
+    let adapter = text(body, "adapter");
+    let network = local
+        .into_iter()
+        .flat_map(|s| s.networks())
+        .find(|n| {
+            n.if_index == Some(if_index) && n.name.chars().take(64).collect::<String>() == adapter
+        })
+        .ok_or("that adapter is not on this computer (any more)")?;
+    if !net_change::eligible(network) {
+        return Err("virtual, VPN and disconnected adapters cannot be changed".into());
+    }
+    let settings: Ipv4Settings = body
+        .get("settings")
+        .cloned()
+        .ok_or("missing settings")
+        .and_then(|v| serde_json::from_value(v).map_err(|_| "invalid settings"))?;
+    net_change::validate(&settings)?;
+    Ok(Incoming {
+        id,
+        action: Action::Ipv4Change {
+            if_index,
+            adapter,
+            settings,
+        },
+        from: requester(body, from),
+        received: now,
+    })
+}
+
+/// The `ipv4-change` request line.
+pub fn ipv4_change_line(
+    id: &str,
+    if_index: u32,
+    adapter: &str,
+    settings: &crate::platform::net_change::Ipv4Settings,
+    local: &wire::Identity,
+) -> Vec<u8> {
+    let mut fields = Map::new();
+    fields.insert("request_id".into(), id.into());
+    fields.insert("if_index".into(), if_index.into());
+    fields.insert(
+        "adapter".into(),
+        adapter.chars().take(64).collect::<String>().into(),
+    );
+    fields.insert(
+        "settings".into(),
+        serde_json::to_value(settings).expect("settings serialize"),
+    );
+    fields.insert("from_name".into(), local.name.clone().into());
+    fields.insert("from_role".into(), local.role.clone().into());
+    wire::request_line("ipv4-change", fields)
+}
+
+/// The `ipv4-confirm` line, sent to the target's new address.
+pub fn ipv4_confirm_line(id: &str) -> Vec<u8> {
+    let mut fields = Map::new();
+    fields.insert("request_id".into(), id.into());
+    wire::request_line("ipv4-confirm", fields)
+}
+
 /// Interpret an `app-launch` request; `None` when it cannot be accepted.
 pub fn parse_app_launch(body: &Value, from: SocketAddr, now: Instant) -> Result<Incoming, String> {
     let id = request_id(body).ok_or("invalid request id")?;
@@ -225,13 +337,7 @@ pub fn parse_app_launch(body: &Value, from: SocketAddr, now: Instant) -> Result<
         "relaunch" => true,
         _ => return Err("unknown action".into()),
     };
-    let name = text(body, "from_name");
-    let role = crate::config::clean_role(&text(body, "from_role"));
-    let who = match (role.is_empty(), name.is_empty()) {
-        (false, false) => format!("{role} ({name}, {})", from.ip()),
-        (true, false) => format!("{name} ({})", from.ip()),
-        _ => format!("A machine at {}", from.ip()),
-    };
+    let who = requester(body, from);
     Ok(Incoming {
         id,
         action: Action::AppLaunch {
@@ -414,6 +520,54 @@ mod tests {
                 .label()
                 .contains("does not support")
         );
+    }
+
+    #[test]
+    fn ipv4_change_requests_are_checked_against_this_machine() {
+        use crate::platform::net_change::{Ipv4Settings, parse_form};
+        let snapshot = crate::model::demo();
+        let local = wire::Identity {
+            name: "REQ".into(),
+            ..wire::Identity::default()
+        };
+        let settings = parse_form(false, "10.0.0.12", "24", "", "").unwrap();
+        let body = |index: u32, adapter: &str, settings: &Ipv4Settings| {
+            let line = ipv4_change_line("r1", index, adapter, settings, &local);
+            match wire::parse_request(line.trim_ascii_end()) {
+                Ok(wire::Request::Other { body, .. }) => body,
+                other => panic!("{other:?}"),
+            }
+        };
+        let now = Instant::now();
+        let adapter = &snapshot.networks()[0].name;
+        let incoming =
+            parse_ipv4_change(&body(12, adapter, &settings), from(), now, Some(&snapshot)).unwrap();
+        assert!(incoming.question().contains("to 10.0.0.12/24"));
+        assert_eq!(incoming.seconds_left(now), 60);
+        let refuse = |b: Value, why: &str| {
+            let error = parse_ipv4_change(&b, from(), now, Some(&snapshot)).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        };
+        refuse(body(99, adapter, &settings), "not on this computer");
+        refuse(body(12, "Renamed", &settings), "not on this computer");
+        let mut down = snapshot.clone();
+        if let Ok(networks) = &mut down.networks {
+            networks[0].state = crate::model::LinkState::Down;
+        }
+        assert!(
+            parse_ipv4_change(&body(12, adapter, &settings), from(), now, Some(&down))
+                .unwrap_err()
+                .contains("disconnected")
+        );
+        let mut bad = body(12, adapter, &settings);
+        bad["settings"]["addresses"][0][1] = 31.into();
+        refuse(bad, "between 8");
+        let mut garbage = body(12, adapter, &settings);
+        garbage["settings"] = "x".into();
+        refuse(garbage, "invalid settings");
+        assert!(parse_ipv4_change(&body(12, adapter, &settings), from(), now, None).is_err());
+        let confirm = ipv4_confirm_line("r1");
+        assert!(wire::parse_request(confirm.trim_ascii_end()).is_ok());
     }
 
     #[test]
