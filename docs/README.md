@@ -15,11 +15,12 @@ admin rights, shell commands or localized `ipconfig` parsing:
 | Linux | `getifaddrs`, sysfs, `/proc/net` routes | Core Wayland outputs or X11 RandR |
 | macOS | `getifaddrs` | Not yet: shown as unavailable |
 
-Demo values remain explicit and are never presented as live data.
+**[Read the manual](manual.md)** for a screenshot tour. Example (demo) data
+exists only for documentation and debugging: it needs the unlisted
+`--demo-data` option, has no switch in the window, and is never shared.
 
 ```sh
 cargo run --locked -p stage-info
-cargo run --locked -p stage-info -- --demo
 cargo run --locked -p stage-info -- --print          # plain-text summary, no window
 cargo run --locked -p stage-info -- --config /path/to/stage-info.json
 cargo run --locked -p stage-info -- --renderer wgpu  # Windows: force Direct3D 12
@@ -55,7 +56,8 @@ address conflicts are flagged too.
 **Network** lists every adapter with its type, link state, description, IPv4 and
 IPv6 addresses with their origin (manual, DHCP, self-assigned, router
 advertisement), gateways, DNS servers, DHCP or manual setup, link speed and MAC
-address.
+address. Connected adapters come first, then virtual and VPN ones; unplugged or
+disabled adapters stay behind **Show N disconnected connections**.
 
 **Displays** uses paired cards to separate desktop pixels from active output
 signal pixels, collapsing into one column in narrow windows. Matching and
@@ -149,4 +151,4 @@ visible error and use defaults without changing the file. Version 1 files are
 read as is. See the [config, protocol and text summary
 contract](../interfaces/stage-info.md) and [example](../interfaces/examples/stage-info-v2.json).
 
-[Implementation plan and suggested information](plan.md) · [Changelog](changelog.md)
+[Manual](manual.md) · [Implementation plan and suggested information](plan.md) · [Changelog](changelog.md)

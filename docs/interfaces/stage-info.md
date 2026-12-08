@@ -114,7 +114,7 @@ labelled demo.
 
 `stage-info --print` writes the summary to standard output and exits without a
 window; **Copy summary** (Ctrl+Shift+C) puts the same UTF-8 text on the clipboard.
-`--print --demo` prints the demo. The exit status is 0 unless both the network
+`--print --demo-data` prints the example data (a debugging option not listed in `--help`). The exit status is 0 unless both the network
 and display sections are unavailable (1); argument errors exit with 2. On
 Windows the summary appears in the terminal that started the program.
 

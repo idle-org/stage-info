@@ -1,0 +1,116 @@
+# Stage Info manual
+
+Stage Info shows, on one screen, what a show computer is: its role, its IP
+addresses and what it sends to each display, plus every other show computer
+running Stage Info. It changes nothing on the computer. All screenshots use
+labelled example data.
+
+## Start
+
+Run `stage-info.exe` (Windows) or `stage-info` (Linux, macOS). No installation or
+administrator rights are needed. Keep the folder anywhere; preferences are saved
+in `stage-info.json` beside the program.
+
+## 1. Set the machine role
+
+The first time, an amber box asks what the computer does. Click **Set machine
+role**, type a short name such as *PowerPoint Main*, *PC Video 1* or *Timer*, and
+press Enter (Esc cancels).
+
+![Machine role not set](images/02-role-not-set.png)
+
+![Editing the machine role](images/03-role-edit.png)
+
+The role is then shown in large type at the top, in the window title and on
+every other Stage Info screen on the network. **Edit role** changes it.
+
+## 2. Read the IP addresses — Overview
+
+![Overview](images/01-overview.png)
+
+Each connected cable or Wi-Fi network has a card with its IPv4 addresses in large
+type and the netmask below. **Copy IP** and **Copy mask** copy only that value.
+An amber line under an adapter means it gave itself a 169.254.x.x address: no
+DHCP server answered, so check the cable, the switch or set a manual address.
+
+**Refresh now** (F5) reads everything again. **Copy summary** (Ctrl+Shift+C)
+copies all information as text for a chat or handover.
+
+## 3. Every adapter — Network
+
+![Network tab](images/04-network.png)
+
+The Network tab lists every adapter with IPv6, gateway, DNS, DHCP or manual
+setup, link speed and MAC address. Virtual and VPN adapters follow the connected
+ones. Unplugged or switched-off adapters are hidden: click **Show N disconnected
+connections** to see them, and **Hide** to tuck them away again.
+
+![Disconnected connections shown](images/05-network-disconnected.png)
+
+## 4. Display outputs — Displays
+
+![Displays tab](images/06-displays.png)
+
+Each output has two boxes: **Desktop**, the canvas Windows draws, and **Active
+signal**, what actually leaves the computer, with the exact refresh rate
+(59.94 Hz is not 60 Hz) and progressive/interlaced scan. When they differ, the
+card says so and names the scaling: the graphics driver is resizing the picture,
+which often explains a soft image at a projector or switcher. Matching outputs
+and duplicated (cloned) outputs are labelled.
+
+## 5. Other show computers — Machines
+
+![Machines tab](images/07-machines.png)
+
+Every computer running Stage Info on the same network appears automatically,
+named by its role. The status tells you whether it answers now:
+
+| Status | Meaning |
+| --- | --- |
+| ONLINE | Heard in the last few seconds |
+| LISTED ONLY | Announced, but a firewall blocks direct checks |
+| NOT RESPONDING | Silent for a few seconds: busy, unplugged or asleep |
+| OFFLINE | Gone for 30 s or more, or Stage Info was closed there |
+
+Click a machine, or right-click it for a menu, to open everything it shares:
+
+![Machine details](images/08-machine-details.png)
+
+The menu also copies its IP or role. **Forget** hides it until it is heard
+again.
+
+**Not finding a machine?**
+
+- On Windows, allow Stage Info through the firewall when asked (private network).
+- Both computers need **Share this computer and find other machines** ticked.
+- On another subnet or VLAN, or on Wi-Fi with client isolation, type its IP
+  under **Add a machine by IP address**.
+- The channel list on the Machines tab says which way of finding machines works
+  and why another does not.
+
+Untick sharing on untrusted networks: anyone on the local network can read what
+Stage Info shares. Everything else keeps working with sharing off.
+
+## Command line
+
+| Command | Does |
+| --- | --- |
+| `stage-info --print` | Print the summary to the terminal, no window |
+| `stage-info --config FILE` | Use another preferences file |
+| `stage-info --renderer wgpu` | Windows: use Direct3D 12 if the window will not open |
+
+## For maintainers: refreshing these screenshots
+
+Demo data is for documentation and debugging only; it has no switch in the
+window and is not listed in `--help`. To retake every screenshot:
+
+```sh
+mkdir -p /tmp/stage-info-shots
+printf '{"version":2,"sharing":false}\n' > /tmp/stage-info-shots/config.json
+cargo run --locked -p stage-info -- --demo-data \
+  --config /tmp/stage-info-shots/config.json --capture /tmp/stage-info-shots
+for f in /tmp/stage-info-shots/*.ppm; do magick "$f" "docs/stage-info/images/$(basename "${f%.ppm}").png"; done
+```
+
+The window opens, steps through each scene and closes. `--demo-data --print`
+prints the example summary.

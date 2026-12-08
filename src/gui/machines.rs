@@ -3,7 +3,7 @@
 //! can delay or block the rest of the window.
 use super::{
     ACCENT, Actions, App, BORDER, CopyRequest, GOOD, MUTED, PANEL, SELECTED, WARNING, ago, banner,
-    collection_heading, detail_grid, display_card, empty_card, network_card, pill, section_heading,
+    collection_heading, detail_grid, display_card, empty_card, network_list, pill, section_heading,
 };
 use crate::{
     discovery::{Channel, Health, Identity, PeerStatus},
@@ -18,6 +18,7 @@ pub(super) struct MachinesUi {
     manual_input: String,
     add_error: Option<String>,
     pub(super) details_open: Option<String>,
+    show_disconnected: bool,
 }
 
 /// One machine as the window shows it, copied out of the shared state.
@@ -461,7 +462,14 @@ impl App {
                     ui.label("This machine is no longer listed.");
                     return;
                 };
-                details_body(ui, &row, snapshot.as_ref(), age, actions);
+                details_body(
+                    ui,
+                    &row,
+                    snapshot.as_ref(),
+                    age,
+                    &mut self.machines.show_disconnected,
+                    actions,
+                );
             });
         if !open {
             self.machines.details_open = None;
@@ -598,6 +606,7 @@ fn details_body(
     row: &Row,
     snapshot: Option<&Snapshot>,
     age: Option<Duration>,
+    show_disconnected: &mut bool,
     actions: &mut Actions,
 ) {
     ui.label(
@@ -677,11 +686,7 @@ fn details_body(
     ui.add_space(6.0);
     collection_heading(ui, "NETWORK", snapshot.networks.as_ref().ok().map(Vec::len));
     match &snapshot.networks {
-        Ok(networks) => {
-            for network in networks {
-                network_card(ui, network, true, actions);
-            }
-        }
+        Ok(networks) => network_list(ui, networks, show_disconnected, actions),
         Err(error) => {
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
         }

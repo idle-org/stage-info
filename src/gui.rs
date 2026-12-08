@@ -1,5 +1,6 @@
 //! Selectable values and explicit copy controls. Native queries and network
 //! discovery run on worker threads; rendering only reads their latest results.
+mod capture;
 mod machines;
 
 use crate::{
@@ -73,6 +74,9 @@ pub struct App {
     window_title: String,
     discovery: Option<Discovery>,
     machines: machines::MachinesUi,
+    /// Network tab: list adapters whose link is down. Session only.
+    show_disconnected: bool,
+    capture: Option<capture::Capture>,
 }
 
 impl App {
@@ -98,9 +102,21 @@ impl App {
             window_title: String::new(),
             discovery: None,
             machines: machines::MachinesUi::default(),
+            show_disconnected: false,
+            capture: None,
         };
         app.refresh();
         app
+    }
+
+    /// Debug: save a screenshot of every demo scene into `dir`, then close.
+    /// Ignored unless the app shows demo data.
+    pub fn with_capture(mut self, dir: PathBuf) -> Self {
+        if self.demo {
+            self.capture = Some(capture::Capture::new(dir));
+            self.apply_scene(0);
+        }
+        self
     }
 
     /// The machine role, empty when not set.
@@ -111,7 +127,10 @@ impl App {
     /// Persist the configuration after an explicit user action. A failure keeps
     /// the change for this session and is shown; it never blocks the window.
     fn save_config(&mut self) {
-        self.save_error = if self.config_error.is_some() {
+        self.save_error = if self.demo {
+            // Demo sessions (screenshots, debugging) never touch real preferences.
+            None
+        } else if self.config_error.is_some() {
             // Never replace a file that could not be read; the user may want it back.
             Some("The preferences file could not be read, so it was left untouched".into())
         } else {
@@ -345,7 +364,12 @@ impl App {
                                 self.machines_strip(ui, &mut actions);
                             }
                             Tab::Machines => self.machines_tab(ui, &mut actions),
-                            Tab::Network => network_details(ui, &self.snapshot, &mut actions),
+                            Tab::Network => network_details(
+                                ui,
+                                &self.snapshot,
+                                &mut self.show_disconnected,
+                                &mut actions,
+                            ),
                             Tab::Displays => display_details(ui, &self.snapshot, &mut actions),
                         }
                     });
@@ -569,13 +593,6 @@ impl App {
         {
             actions.copy = Some(self.copy_summary());
         }
-        if ui
-            .add(egui::Checkbox::new(&mut self.demo, "Demo data"))
-            .on_hover_text("Preview clearly marked example values")
-            .changed()
-        {
-            self.refresh();
-        }
     }
 
     fn notices(&mut self, ui: &mut egui::Ui) {
@@ -738,14 +755,17 @@ fn section_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, description: &
     ui.add_space(6.0);
 }
 
-fn collection_heading(ui: &mut egui::Ui, title: &str, count: Option<usize>) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).size(11.0).strong().color(MUTED));
-        if let Some(count) = count {
-            pill(ui, ACCENT, &count.to_string());
-        }
-    });
+fn collection_heading(ui: &mut egui::Ui, title: &str, count: Option<usize>) -> egui::Response {
+    let response = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(title).size(11.0).strong().color(MUTED));
+            if let Some(count) = count {
+                pill(ui, ACCENT, &count.to_string());
+            }
+        })
+        .response;
     ui.add_space(2.0);
+    response
 }
 
 // ------------------------------------------------------------------ overview
@@ -772,7 +792,7 @@ fn overview(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
             }
             if !other.is_empty() {
                 let text = format!(
-                    "{} more adapter{} (virtual, VPN or disconnected) — open the Network tab",
+                    "{} more adapter{} (virtual, VPN or disconnected) in the Network tab",
                     other.len(),
                     if other.len() == 1 { "" } else { "s" }
                 );
@@ -800,7 +820,12 @@ fn overview(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
 
 // ------------------------------------------------------------------- network
 
-fn network_details(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
+fn network_details(
+    ui: &mut egui::Ui,
+    s: &Snapshot,
+    show_disconnected: &mut bool,
+    actions: &mut Actions,
+) {
     let networks = match &s.networks {
         Ok(networks) => networks,
         Err(error) => {
@@ -823,18 +848,74 @@ fn network_details(ui: &mut egui::Ui, s: &Snapshot, actions: &mut Actions) {
         );
         return;
     }
+    network_list(ui, networks, show_disconnected, actions);
+}
+
+const REVEAL_DISCONNECTED: &str = "reveal-disconnected";
+
+/// Scroll to the disconnected adapters the next time they are drawn.
+fn reveal_disconnected(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(REVEAL_DISCONNECTED), true));
+}
+
+/// Connected adapters, then virtual/VPN ones; adapters whose link is down
+/// stay behind a toggle so they do not crowd the addresses in use.
+fn network_list(
+    ui: &mut egui::Ui,
+    networks: &[Network],
+    show_disconnected: &mut bool,
+    actions: &mut Actions,
+) {
     let (main, other): (Vec<&Network>, Vec<&Network>) =
         networks.iter().partition(|n| n.is_prominent());
+    let (disconnected, virtual_up): (Vec<&Network>, Vec<&Network>) =
+        other.into_iter().partition(|n| n.state == LinkState::Down);
     if !main.is_empty() {
         collection_heading(ui, "CONNECTED ADAPTERS", Some(main.len()));
         for network in main {
             network_card(ui, network, true, actions);
         }
     }
-    if !other.is_empty() {
+    if !virtual_up.is_empty() {
         ui.add_space(8.0);
-        collection_heading(ui, "VIRTUAL, VPN AND DISCONNECTED", Some(other.len()));
-        for network in other {
+        collection_heading(ui, "VIRTUAL AND VPN", Some(virtual_up.len()));
+        for network in virtual_up {
+            network_card(ui, network, true, actions);
+        }
+    }
+    if disconnected.is_empty() {
+        return;
+    }
+    ui.add_space(8.0);
+    let count = disconnected.len();
+    let label = if *show_disconnected {
+        "Hide disconnected connections".to_string()
+    } else {
+        format!(
+            "Show {count} disconnected connection{}",
+            if count == 1 { "" } else { "s" }
+        )
+    };
+    if ui
+        .add(egui::Button::new(egui::RichText::new(label).strong()))
+        .on_hover_text("Adapters whose cable is unplugged or that are switched off")
+        .clicked()
+    {
+        *show_disconnected = !*show_disconnected;
+        if *show_disconnected {
+            reveal_disconnected(ui.ctx());
+        }
+    }
+    if *show_disconnected {
+        ui.add_space(6.0);
+        let reveal = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(REVEAL_DISCONNECTED)));
+        let heading = collection_heading(ui, "DISCONNECTED", Some(count));
+        if reveal == Some(true) {
+            heading.scroll_to_me(Some(egui::Align::TOP));
+        }
+        for network in disconnected {
             network_card(ui, network, true, actions);
         }
     }
@@ -1291,6 +1372,7 @@ fn primary_copy(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.capture_frame(ctx);
         self.show(ctx);
     }
 
@@ -1325,6 +1407,8 @@ mod tests {
             window_title: String::new(),
             discovery: None,
             machines: machines::MachinesUi::default(),
+            show_disconnected: false,
+            capture: None,
         }
     }
 
@@ -1360,6 +1444,55 @@ mod tests {
                 assert!(!scrolled.shapes.is_empty());
             }
         }
+    }
+
+    /// The debug capture walks every scene, answering its screenshot requests
+    /// the way the native window would, and writes one image per scene.
+    #[test]
+    fn demo_capture_saves_every_scene_then_closes() {
+        let dir = std::env::temp_dir().join(format!("stage-info-capture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new(Ok(Config::default()), None, true).with_capture(dir.clone());
+        let ctx = egui::Context::default();
+        let mut events = vec![];
+        let mut finished = false;
+        for _ in 0..400 {
+            let output = ctx.run(input([780.0, 640.0], std::mem::take(&mut events)), |ctx| {
+                finished |= app.capture_frame(ctx);
+                app.show(ctx);
+            });
+            let requested = output.viewport_output.values().any(|v| {
+                v.commands
+                    .iter()
+                    .any(|c| matches!(c, egui::ViewportCommand::Screenshot(_)))
+            });
+            if requested {
+                events.push(egui::Event::Screenshot {
+                    viewport_id: egui::ViewportId::ROOT,
+                    user_data: Default::default(),
+                    image: std::sync::Arc::new(egui::ColorImage::new([4, 3], egui::Color32::BLACK)),
+                });
+            }
+            if finished {
+                break;
+            }
+        }
+        assert!(finished, "capture never finished");
+        for scene in capture::SCENES {
+            assert!(dir.join(format!("{scene}.ppm")).exists(), "{scene}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        // Live data never captures.
+        let live = App::new(
+            Ok(Config {
+                sharing: false,
+                ..Config::default()
+            }),
+            None,
+            false,
+        )
+        .with_capture(std::env::temp_dir());
+        assert!(live.capture.is_none());
     }
 
     #[test]

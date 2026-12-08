@@ -7,8 +7,7 @@ Values can be selected, and the copy buttons copy only the nearby value.
 Copy summary (Ctrl+Shift+C) copies everything as plain text.
 
 Windows and Linux collect live network and display information. macOS shows
-network information; display details are not available there yet. Use --demo
-only when you intentionally want the labelled sample view.
+network information; display details are not available there yet.
 
 From a terminal, "stage-info --print" prints the same summary without opening a
 window. On Windows, if the window cannot open (virtual machine, remote desktop

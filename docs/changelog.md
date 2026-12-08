@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- No changes yet.
+- Example data now needs the unlisted `--demo-data` option (was `--demo`) and the
+  in-window "Demo data" checkbox is gone, so crews cannot mistake it for live
+  values. With `--capture DIR` it saves a screenshot of every scene for the
+  docs; saves are skipped in demo sessions.
+- Network tab: unplugged or disabled adapters are hidden behind **Show N
+  disconnected connections** (also in other machines' details); opening the
+  list scrolls to it.
+- Added a short [manual](manual.md) with screenshots of every tab.
 
 ## v0.8.8 — 2026-12-08
 

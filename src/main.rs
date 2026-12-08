@@ -17,9 +17,13 @@ enum Renderer {
 #[derive(Parser)]
 #[command(version, about)]
 struct Args {
-    /// Preview clearly labelled example information; never collects live data.
-    #[arg(long)]
+    /// Show labelled example information instead of this computer's, for
+    /// screenshots and debugging. Hidden from `--help`; there is no in-app switch.
+    #[arg(long = "demo-data", hide = true)]
     demo: bool,
+    /// Debug: save a screenshot of every demo scene as PPM into this folder, then exit.
+    #[arg(long, hide = true, requires = "demo")]
+    capture: Option<PathBuf>,
     /// Read preferences from this file instead of beside the executable.
     #[arg(long)]
     config: Option<PathBuf>,
@@ -75,6 +79,7 @@ fn main() -> ExitCode {
         Renderer::Wgpu => eframe::Renderer::Wgpu,
     };
     let demo = args.demo;
+    let capture = args.capture.clone();
     let result = eframe::run_native(
         "Stage Info",
         eframe::NativeOptions {
@@ -85,11 +90,22 @@ fn main() -> ExitCode {
                     eframe::icon_data::from_png_bytes(include_bytes!("../assets/app-icon.png"))
                         .expect("embedded application icon must be a valid PNG"),
                 )
-                .with_inner_size([820.0, 680.0])
+                // Captures for the manual are taller, to show whole sections.
+                .with_inner_size(if args.capture.is_some() {
+                    [860.0, 1000.0]
+                } else {
+                    [820.0, 680.0]
+                })
                 .with_min_inner_size([420.0, 360.0]),
             ..Default::default()
         },
-        Box::new(move |_| Ok(Box::new(gui::App::new(config, config_path, demo)))),
+        Box::new(move |_| {
+            let app = gui::App::new(config, config_path, demo);
+            Ok(Box::new(match capture {
+                Some(dir) => app.with_capture(dir),
+                None => app,
+            }))
+        }),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,
