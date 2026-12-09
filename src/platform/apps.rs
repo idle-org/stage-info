@@ -49,6 +49,10 @@ pub struct CatalogEntry {
     /// May be launched and relaunched (locally, and remotely with consent).
     /// Everything else is status only and is never closed or ended.
     pub launchable: bool,
+    /// Usual install folders, `/`-separated and relative to the program
+    /// folders (`%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramW6432%`,
+    /// `%LOCALAPPDATA%\Programs`, `%APPDATA%`), newest version first.
+    pub folders: &'static [&'static str],
 }
 
 /// Version of the catalog below; bump when entries change meaning.
@@ -67,6 +71,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: Some(HealthCheck::PptVideoStatus),
         launchable: true,
+        folders: &[],
     },
     // Microsoft documents POWERPNT.EXE as PowerPoint's executable
     // (https://learn.microsoft.com/office/troubleshoot/... command-line switches).
@@ -78,6 +83,17 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: None,
         launchable: false,
+        folders: &[
+            // Click-to-Run (Microsoft 365, 2016–2024; 2013 used Office15).
+            "Microsoft Office/root/Office16",
+            "Microsoft Office/root/Office15",
+            // MSI installs: 2016/2019, 2013, 2010, 2007, 2003.
+            "Microsoft Office/Office16",
+            "Microsoft Office/Office15",
+            "Microsoft Office/Office14",
+            "Microsoft Office/Office12",
+            "Microsoft Office/OFFICE11",
+        ],
     },
     // Names used by companion-modules/media-player-classic (setup.py launcher).
     CatalogEntry {
@@ -88,6 +104,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: None,
         launchable: false,
+        folders: &[
+            "MPC-HC",
+            "MPC-HC64",
+            "K-Lite Codec Pack/MPC-HC64",
+            "K-Lite Codec Pack/MPC-HC",
+        ],
     },
     // VideoLAN: vlc.exe on Windows, `vlc` on Linux.
     CatalogEntry {
@@ -98,6 +120,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &["vlc"],
         health: None,
         launchable: false,
+        folders: &["VideoLAN/VLC"],
     },
     // vMix: vMix64.exe (64-bit) and vMix.exe; named in vMix forum firewall
     // threads, not in vendor documentation: confirm on hardware.
@@ -109,6 +132,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: None,
         launchable: false,
+        folders: &["vMix"],
     },
     // Bitfocus Companion: Companion.exe (third-party installer listings,
     // `Get-Process Companion` in deployment guides).
@@ -120,6 +144,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &["companion"],
         health: None,
         launchable: false,
+        folders: &["Companion", "Bitfocus Companion"],
     },
     // OBS Studio: bin\64bit\obs64.exe on Windows, `obs` on Linux.
     CatalogEntry {
@@ -130,6 +155,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &["obs"],
         health: None,
         launchable: false,
+        folders: &["obs-studio/bin/64bit"],
     },
     // Resolume: Arena.exe (Resolume forum event logs); Avenue.exe by the same
     // convention (C:\Program Files\Resolume Avenue): confirm on hardware.
@@ -141,6 +167,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: None,
         launchable: false,
+        folders: &["Resolume Arena", "Resolume Avenue"],
     },
     // Renewed Vision ProPresenter: ProPresenter.exe in
     // C:\Program Files\Renewed Vision\ProPresenter.
@@ -152,6 +179,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &[],
         health: None,
         launchable: false,
+        folders: &["Renewed Vision/ProPresenter"],
     },
     // pympress (Python): its console script is named `pympress`.
     CatalogEntry {
@@ -162,6 +190,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &["pympress"],
         health: None,
         launchable: false,
+        folders: &["pympress"],
     },
     // Zoom Workplace for Windows: Zoom.exe.
     CatalogEntry {
@@ -172,6 +201,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         linux: &["zoom"],
         health: None,
         launchable: false,
+        folders: &["Zoom/bin"],
     },
 ];
 
@@ -653,8 +683,9 @@ impl Backend for Unsupported {
 }
 
 /// Candidate install locations, most specific first: beside Stage Info (the
-/// portable bundle), a sibling folder named after the entry, then the
-/// per-user and machine-wide program folders.
+/// portable bundle), a sibling folder named after the entry, the per-user and
+/// machine-wide program folders, then the catalog entry's usual install
+/// folders ([`CatalogEntry::folders`]) under each program folder.
 pub fn candidate_paths(
     exe: &str,
     id: &str,
@@ -673,10 +704,34 @@ pub fn candidate_paths(
         out.push(PathBuf::from(&local).join("Programs").join(name).join(exe));
         out.push(PathBuf::from(&local).join("Programs").join(id).join(exe));
     }
-    for key in ["ProgramFiles", "ProgramFiles(x86)"] {
+    // A 32-bit process sees `ProgramFiles` as the x86 folder; `ProgramW6432`
+    // is the 64-bit one.
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for key in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
         if let Some(dir) = env(key) {
-            out.push(PathBuf::from(&dir).join(name).join(exe));
-            out.push(PathBuf::from(&dir).join(id).join(exe));
+            let dir = PathBuf::from(dir);
+            if !roots.contains(&dir) {
+                out.push(dir.join(name).join(exe));
+                out.push(dir.join(id).join(exe));
+                roots.push(dir);
+            }
+        }
+    }
+    if let Some(local) = env("LOCALAPPDATA") {
+        roots.push(PathBuf::from(local).join("Programs"));
+    }
+    if let Some(roaming) = env("APPDATA") {
+        roots.push(PathBuf::from(roaming));
+    }
+    let folders = entry(id).map_or(&[][..], |e| e.folders);
+    for folder in folders {
+        for root in &roots {
+            let mut path = root.clone();
+            path.extend(folder.split('/'));
+            path.push(exe);
+            if !out.contains(&path) {
+                out.push(path);
+            }
         }
     }
     out
@@ -798,7 +853,8 @@ pub fn user_folders(env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
 }
 
 /// Where an application's executable is: the user's location when set (and
-/// only there), otherwise [`locate_in`] by its executable name.
+/// only there), otherwise [`locate_in`] by each of its executable names in
+/// turn (`mpc-hc64.exe`, then `mpc-hc.exe`).
 pub fn locate_spec(
     spec: &AppSpec,
     beside: Option<&Path>,
@@ -807,7 +863,9 @@ pub fn locate_spec(
     if let Some(path) = &spec.path {
         return path.is_file().then(|| path.clone());
     }
-    locate_in(spec.executable()?, &spec.id, &spec.name, beside, env)
+    spec.windows
+        .iter()
+        .find_map(|exe| locate_in(exe, &spec.id, &spec.name, beside, &env))
 }
 
 /// Where `exe` is, looking in order: the fixed [`candidate_paths`], Config
@@ -1195,6 +1253,50 @@ mod tests {
         assert_eq!(paths[0], Path::new("/bundle/stage-info/x.exe"));
         assert_eq!(paths[1], Path::new("/bundle/x-id/x.exe"));
         assert!(paths.contains(&PathBuf::from("/pf/X App/x.exe")));
+    }
+
+    #[test]
+    fn catalog_install_folders_cover_known_versions() {
+        let env = |key: &str| match key {
+            "ProgramFiles" | "ProgramW6432" => Some("/pf".to_string()),
+            "ProgramFiles(x86)" => Some("/pf86".to_string()),
+            "APPDATA" => Some("/roaming".to_string()),
+            _ => None,
+        };
+        let ppt = candidate_paths("POWERPNT.EXE", "powerpoint", "PowerPoint", None, &env);
+        for path in [
+            "/pf/Microsoft Office/root/Office16/POWERPNT.EXE",
+            "/pf86/Microsoft Office/root/Office16/POWERPNT.EXE",
+            "/pf/Microsoft Office/Office14/POWERPNT.EXE",
+        ] {
+            assert!(ppt.contains(&PathBuf::from(path)), "{path}");
+        }
+        let c2r = ppt
+            .iter()
+            .position(|p| p.ends_with("root/Office16/POWERPNT.EXE"));
+        let msi = ppt
+            .iter()
+            .position(|p| p.ends_with("Office12/POWERPNT.EXE"));
+        assert!(c2r < msi, "newest versions are tried first");
+        let unique: std::collections::HashSet<_> = ppt.iter().collect();
+        assert_eq!(unique.len(), ppt.len(), "ProgramW6432 is not repeated");
+        let vlc = candidate_paths("vlc.exe", "vlc", "VLC", None, &env);
+        assert!(vlc.contains(&PathBuf::from("/pf/VideoLAN/VLC/vlc.exe")));
+        let zoom = candidate_paths("zoom.exe", "zoom", "Zoom", None, &env);
+        assert!(zoom.contains(&PathBuf::from("/roaming/Zoom/bin/zoom.exe")));
+    }
+
+    #[test]
+    fn every_executable_name_is_located() {
+        let root = scratch("second-name");
+        let exe = root.join("MPC-HC").join("mpc-hc.exe");
+        touch(&exe);
+        let mut spec = AppSpec::from_entry(entry("mpc-hc").unwrap());
+        let pf = root.to_string_lossy().into_owned();
+        let env = |k: &str| (k == "ProgramFiles").then(|| pf.clone());
+        assert_eq!(locate_spec(&spec, None, env), Some(exe));
+        spec.windows.truncate(1);
+        assert_eq!(locate_spec(&spec, None, env), None);
     }
 
     fn scratch(name: &str) -> PathBuf {

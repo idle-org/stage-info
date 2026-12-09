@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Applications are found in their usual install folders.** Each catalog
+  application lists where its installers put it, searched under Program Files,
+  Program Files (x86), `ProgramW6432`, `%LOCALAPPDATA%\Programs` and
+  `%APPDATA%`: PowerPoint in `Microsoft Office\root\Office16`/`Office15`
+  (Click-to-Run) and `Microsoft Office\Office16`…`OFFICE11` (MSI, 2003–2019),
+  VLC in `VideoLAN\VLC`, OBS in `obs-studio\bin\64bit`, Zoom in `Zoom\bin`,
+  and others. Every executable name is tried (`mpc-hc.exe` after
+  `mpc-hc64.exe`). Tested with unit tests; folders other than VLC and
+  PowerPoint Office16 are from vendor conventions, to confirm on hardware.
+
 ## v0.10.4 — 2026-12-09
 
 - **Accept launch requests without asking.** Under **Let other machines ask to

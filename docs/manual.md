@@ -165,7 +165,10 @@ Changes are saved at once in `stage-info.json`.
 On Windows, **Start PowerPoint Video Monitor** (or any application allowed to
 start, without a location) finds it, in this order: beside
 Stage Info (or in a sibling `powerpoint-video-monitor` folder), in the usual
-program folders, where Config Central installs it
+program folders (including each catalog application's own install folders, such
+as `VideoLAN\VLC` or PowerPoint's `Microsoft Office\root\Office16`, `Office16`,
+`Office15`, `Office14`, `Office12` and `OFFICE11`, in both 64- and 32-bit
+Program Files, newest version first, and every executable name it has), where Config Central installs it
 (`%LOCALAPPDATA%\ConfigCentral\apps\…\powerpoint-video-monitor`, the version it
 marks current), and otherwise in your Downloads, Documents and Desktop folders
 (also their OneDrive copies), up to three folders deep, newest copy first. **Restart PowerPoint Video
