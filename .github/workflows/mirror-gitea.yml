@@ -1,0 +1,53 @@
+# Keep the Gitea copy (idle-org/stage-info on proxy.dandaedre.com) an exact mirror
+# of GitHub: every branch and tag, force-pushed, and Gitea-only refs pruned.
+# GitHub is the reference; never push to Gitea directly. Gitea's own Jenkins
+# webhook then runs CI and the badges. See docs/development/releases.md.
+name: Mirror to Gitea
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  delete:
+  schedule:
+    - cron: "17 */8 * * *"  # backup sync every 8 hours
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitea
+  cancel-in-progress: false
+
+env:
+  GITEA_REPO: https://proxy.dandaedre.com/gitea/idle-org/stage-info.git
+
+jobs:
+  mirror:
+    name: Push branches and tags to Gitea
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secret
+        env:
+          GITEA_MIRROR_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+        run: |
+          if [[ -z "$GITEA_MIRROR_TOKEN" ]]; then
+            echo "::error::Repository secret GITEA_MIRROR_TOKEN is missing (Gitea token with write access to idle-org/stage-info)"
+            exit 1
+          fi
+      - name: Clone GitHub (branches and tags only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            clone --bare --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" repo.git
+          git -C repo.git for-each-ref --format='%(refname)' refs/heads refs/tags
+      - name: Push to Gitea
+        env:
+          GITEA_MIRROR_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          git -C repo.git -c http.extraHeader="Authorization: token $GITEA_MIRROR_TOKEN" \
+            push --force --prune "$GITEA_REPO" 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'

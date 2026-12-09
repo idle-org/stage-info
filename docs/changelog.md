@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Gitea is now a mirror of GitHub.** `.github/workflows/mirror-gitea.yml`
+  force-pushes every GitHub branch and tag to Gitea (pruning Gitea-only refs)
+  after each push, every 8 hours and on demand, so Jenkins CI and badges keep
+  running from Gitea. Needs the `GITEA_MIRROR_TOKEN` repository secret. Tested
+  as a dry run against Gitea; the first real run happens after the push.
 - **GitHub first, automatic releases.** The repository now lives at
   `https://github.com/idle-org/stage-info` (`Cargo.toml` `repository`, README
   links and cargo-binstall now point there). Pushing a `vX.Y.Z` tag matching

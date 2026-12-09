@@ -4,6 +4,20 @@ GitHub (`https://github.com/idle-org/stage-info`) is the primary repository and
 publishes the releases. Jenkins (`Jenkinsfile`) still runs the quality gates and
 badges and never creates releases.
 
+## Gitea mirror
+
+`idle-org/stage-info` on Gitea is a read-only copy: never push to it. After every
+GitHub push (branch, tag or deletion), every 8 hours, and on a manual run,
+`.github/workflows/mirror-gitea.yml` clones the GitHub branches and tags and
+force-pushes them to Gitea, pruning refs that exist only there. Gitea's Jenkins
+webhook then runs CI and the badges as before. Releases and their files are not
+mirrored; Gitea has none.
+
+It needs the GitHub repository secret `GITEA_MIRROR_TOKEN`: a Gitea token with
+write access to the repository (scope `write:repository`). Without it the
+workflow fails with a message naming the secret. In a local clone, disable
+pushes to Gitea with `git remote set-url --push gitea DISABLED`.
+
 ## Publishing a version
 
 1. Run every gate in [AGENTS.md](../../AGENTS.md) on the release commit.

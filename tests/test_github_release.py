@@ -144,6 +144,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("scripts/github_release.py package", text)
         self.assertIn("scripts/github_release.py notes", text)
 
+    def test_mirror_copies_branches_and_tags_to_gitea(self):
+        text = (ROOT / ".github/workflows/mirror-gitea.yml").read_text()
+        self.assertIn("https://proxy.dandaedre.com/gitea/idle-org/stage-info.git", text)
+        self.assertIn("push --force --prune", text)
+        self.assertIn("'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'", text)
+        self.assertIn("secrets.GITEA_MIRROR_TOKEN", text)
+        self.assertNotIn("--mirror", text)  # would also push GitHub's refs/pull/*
+
 
 if __name__ == "__main__":
     unittest.main()

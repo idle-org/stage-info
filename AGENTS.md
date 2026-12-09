@@ -4,7 +4,8 @@ Stage Info is a Rust/egui app for quick event-crew network and display
 information; Windows is the primary target. It moved from `beffroi-tools`
 (Gitea `Beffroi/beffroi-tools`) to this repository, `idle-org/stage-info`, with
 its history; GitHub (`https://github.com/idle-org/stage-info`) is now the primary
-remote and publishes releases. Keep the binary name `stage-info`, the preferences file beside the
+remote and publishes releases; Gitea is a mirror updated by
+`.github/workflows/mirror-gitea.yml` (never push to it). Keep the binary name `stage-info`, the preferences file beside the
 executable, the discovery protocol and the portable archive layout unchanged
 for users unless a task says otherwise. See `docs/plan.md`.
 
@@ -50,7 +51,8 @@ for users unless a task says otherwise. See `docs/plan.md`.
 - `rust-release.toml`: portable bundle overlay for `rust_realease`, also read by
   the GitHub release workflow.
 - `.github/workflows/release.yml`: builds every target and publishes the GitHub
-  release on a `vX.Y.Z` tag push (`docs/development/releases.md`).
+  release on a `vX.Y.Z` tag push; `mirror-gitea.yml` copies every branch and
+  tag to Gitea (`docs/development/releases.md`).
 - `scripts/` and `tests/*.py`: CI coverage gate and badges, desktop launcher
   helper, GitHub release helper (`github_release.py`).
 - `Jenkinsfile`: CI on the `rust_no_docker` FreeBSD jail agent.
