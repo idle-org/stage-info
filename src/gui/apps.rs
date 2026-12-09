@@ -144,7 +144,7 @@ impl App {
 
     /// Local list (Overview): running applications, launch buttons, settings.
     pub(super) fn applications_section(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(18.0);
+        ui.add_space(10.0);
         if self.apps.reveal {
             ui.scroll_to_cursor_animation(
                 Some(egui::Align::TOP),

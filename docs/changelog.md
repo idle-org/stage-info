@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Smaller, tighter window.** The role and the computer name share the header
+  with the buttons (no "Stage Info" eyebrow), tabs fit their labels, tab
+  headings lose their repeated eyebrow, and cards, buttons, spacing, IP
+  addresses (24 pt) and resolutions (22 pt) are smaller. The window opens at
+  760 × 620 instead of 820 × 680. Everything is still there; nothing moved tabs.
+
 - **Start Stage Info when I sign in.** A switch on the Computer tab adds or
   removes a per-user startup entry: the `Run` registry value on Windows
   (also undoing "Disabled" in Task Manager), an XDG autostart file on Linux and

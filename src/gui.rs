@@ -356,7 +356,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(PANEL)
-                    .inner_margin(egui::Margin::symmetric(24, 16))
+                    .inner_margin(egui::Margin::symmetric(18, 10))
                     .stroke(egui::Stroke::new(1.0_f32, BORDER)),
             )
             .show(ctx, |ui| self.header(ui, &mut actions));
@@ -364,7 +364,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(24, 10)),
+                    .inner_margin(egui::Margin::symmetric(18, 6)),
             )
             .show(ctx, |ui| {
                 let machines = self.machines_online();
@@ -381,7 +381,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(24, 16)),
+                    .inner_margin(egui::Margin::symmetric(18, 12)),
             )
             .show(ctx, |ui| {
                 self.notices(ui);
@@ -461,23 +461,21 @@ impl App {
     }
 
     fn header(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
-        ui.label(
-            egui::RichText::new("STAGE INFO")
-                .size(12.0)
-                .strong()
-                .color(ACCENT),
-        );
-        // The role gets a full-width row of its own, above everything else.
-        self.role_block(ui);
-        ui.add_space(6.0);
-        if ui.available_width() < 700.0 {
+        // The role comes first; the actions sit beside it when there is room.
+        if ui.available_width() < 700.0 || self.role_edit.is_some() {
+            self.role_block(ui);
+            ui.add_space(4.0);
             self.header_title(ui);
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| self.header_actions(ui, actions));
         } else {
             ui.horizontal(|ui| {
-                ui.vertical(|ui| self.header_title(ui));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    self.role_block(ui);
+                    ui.add_space(2.0);
+                    self.header_title(ui);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                     self.header_actions(ui, actions);
                 });
             });
@@ -498,15 +496,15 @@ impl App {
                     .color(MUTED),
             );
             ui.add(
-                egui::Label::new(egui::RichText::new(title).size(17.0).strong()).selectable(true),
+                egui::Label::new(egui::RichText::new(title).size(14.0).strong()).selectable(true),
             )
             .on_hover_text("Computer name");
+            ui.label(
+                egui::RichText::new(format!("· {}", self.status_line()))
+                    .size(12.0)
+                    .color(MUTED),
+            );
         });
-        ui.label(
-            egui::RichText::new(self.status_line())
-                .size(13.0)
-                .color(MUTED),
-        );
     }
 
     /// The machine role is the first thing people read: large, accented, and
@@ -590,7 +588,7 @@ impl App {
                 .fill(SELECTED.gamma_multiply(0.55))
                 .stroke(egui::Stroke::new(2.0_f32, ACCENT))
                 .corner_radius(10)
-                .inner_margin(egui::Margin::symmetric(14, 8))
+                .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.vertical(|ui| {
@@ -603,7 +601,7 @@ impl App {
                             ui.add(
                                 egui::Label::new(
                                     egui::RichText::new(&role)
-                                        .size(30.0)
+                                        .size(24.0)
                                         .strong()
                                         .color(egui::Color32::WHITE),
                                 )
@@ -656,7 +654,7 @@ impl App {
         };
         if ui
             .add_sized(
-                [118.0, 38.0],
+                [104.0, 30.0],
                 egui::Button::new(egui::RichText::new(label).strong())
                     .fill(ACCENT)
                     .stroke(egui::Stroke::NONE),
@@ -673,7 +671,7 @@ impl App {
         };
         if ui
             .add_sized(
-                [104.0, 38.0],
+                [84.0, 30.0],
                 egui::Button::new(label).selected(self.full_info),
             )
             .on_hover_text(if self.full_info {
@@ -686,7 +684,7 @@ impl App {
             self.full_info = !self.full_info;
         }
         if ui
-            .add_sized([128.0, 38.0], egui::Button::new("Copy summary"))
+            .add_sized([112.0, 30.0], egui::Button::new("Copy summary"))
             .on_hover_text("Copy all information as plain text (Ctrl+Shift+C)")
             .clicked()
         {
@@ -782,8 +780,8 @@ fn configure_theme(ctx: &egui::Context) {
         s.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT);
         s.visuals.widgets.active.bg_fill = ACCENT;
         s.visuals.selection.bg_fill = SELECTED;
-        s.spacing.item_spacing = egui::vec2(10.0, 10.0);
-        s.spacing.button_padding = egui::vec2(14.0, 8.0);
+        s.spacing.item_spacing = egui::vec2(8.0, 7.0);
+        s.spacing.button_padding = egui::vec2(10.0, 5.0);
         s.interaction.selectable_labels = true;
     });
 }
@@ -822,7 +820,7 @@ fn navigation(
                 } else {
                     egui::Stroke::NONE
                 });
-            if ui.add_sized([112.0, 34.0], button).clicked() {
+            if ui.add(button.min_size(egui::vec2(84.0, 28.0))).clicked() {
                 *current = tab;
             }
         }
@@ -861,17 +859,13 @@ pub(super) fn full_info(ui: &egui::Ui) -> bool {
 
 /// Tab heading; the explanation only shows with "Full info".
 fn section_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, description: &str) {
-    ui.label(
-        egui::RichText::new(eyebrow)
-            .size(11.0)
-            .strong()
-            .color(ACCENT),
-    );
-    ui.label(egui::RichText::new(title).size(21.0).strong());
+    // The tab already names the section: the eyebrow is for screen readers.
+    let _ = eyebrow;
+    ui.label(egui::RichText::new(title).size(18.0).strong());
     if full_info(ui) && !description.is_empty() {
         ui.label(egui::RichText::new(description).color(MUTED));
     }
-    ui.add_space(6.0);
+    ui.add_space(2.0);
 }
 
 fn collection_heading(ui: &mut egui::Ui, title: &str, count: Option<usize>) -> egui::Response {
@@ -930,7 +924,7 @@ fn overview(
             }
         }
     }
-    ui.add_space(18.0);
+    ui.add_space(10.0);
     match &s.displays {
         Err(error) => {
             collection_heading(ui, "CONNECTED DISPLAYS", None);
@@ -1051,7 +1045,7 @@ fn network_list(
 fn network_card(ui: &mut egui::Ui, network: &Network, detailed: bool, actions: &mut Actions) {
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(&network.name).size(16.0).strong());
+            ui.label(egui::RichText::new(&network.name).size(15.0).strong());
             pill(ui, MUTED, &network.kind.label().to_uppercase());
             let state_color = match network.state {
                 LinkState::Up => GOOD,
@@ -1130,7 +1124,7 @@ fn network_card(ui: &mut egui::Ui, network: &Network, detailed: bool, actions: &
             detail_grid(ui, &format!("net-{}", network.name), &rows);
         }
     });
-    ui.add_space(10.0);
+    ui.add_space(6.0);
 }
 
 fn join_ips(ips: &[std::net::IpAddr]) -> String {
@@ -1182,11 +1176,11 @@ fn address_value(ui: &mut egui::Ui, a: &Address, ip: &str, mask: &str, detailed:
         });
     }
     ui.horizontal(|ui| {
-        ui.add(egui::Label::new(egui::RichText::new(ip).size(30.0).strong()).selectable(true));
+        ui.add(egui::Label::new(egui::RichText::new(ip).size(24.0).strong()).selectable(true));
         if !detailed {
             ui.label(
                 egui::RichText::new(format!("/{}", a.prefix()))
-                    .size(18.0)
+                    .size(15.0)
                     .color(MUTED),
             );
         }
@@ -1209,7 +1203,7 @@ fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, detailed: bool, acti
     }
     if detailed
         && ui
-            .add_sized([92.0, 36.0], egui::Button::new("Copy mask"))
+            .add_sized([84.0, 28.0], egui::Button::new("Copy mask"))
             .clicked()
     {
         actions.copy = Some(CopyRequest {
@@ -1262,7 +1256,7 @@ fn display_cards(
     }
     for display in displays {
         display_card(ui, displays, display, detailed, offer, actions);
-        ui.add_space(10.0);
+        ui.add_space(6.0);
     }
 }
 
@@ -1278,7 +1272,7 @@ fn display_card(
     let duplicates = duplicates_of(all, d);
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(&d.name).size(16.0).strong());
+            ui.label(egui::RichText::new(&d.name).size(15.0).strong());
             if d.primary == Some(true) {
                 pill(ui, ACCENT, "PRIMARY");
             }
@@ -1295,7 +1289,7 @@ fn display_card(
                 pill(ui, ACCENT, &rotation.label().to_uppercase());
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(2.0);
         let timing = d.timing_label();
         if d.desktop.is_some() && d.desktop == d.signal {
             // Desktop and signal are the same size (and not rotated): one box.
@@ -1434,24 +1428,24 @@ fn resolution(
     egui::Frame::new()
         .fill(egui::Color32::from_rgb(21, 26, 33))
         .stroke(egui::Stroke::new(1.0_f32, BORDER))
-        .corner_radius(8)
-        .inner_margin(egui::Margin::same(14))
+        .corner_radius(6)
+        .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(label).size(10.0).strong().color(MUTED));
             if let Some(pixels) = pixels {
                 ui.add(
-                    egui::Label::new(egui::RichText::new(pixels.to_string()).size(27.0).strong())
+                    egui::Label::new(egui::RichText::new(pixels.to_string()).size(22.0).strong())
                         .selectable(true),
                 );
             } else {
-                ui.label(egui::RichText::new("Unavailable").size(23.0).color(MUTED));
+                ui.label(egui::RichText::new("Unavailable").size(19.0).color(MUTED));
             }
             if let Some(timing) = timing {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(timing)
-                            .size(14.0)
+                            .size(13.0)
                             .strong()
                             .color(ACCENT),
                     )
@@ -1619,8 +1613,8 @@ fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(PANEL)
         .stroke(egui::Stroke::new(1.0_f32, BORDER))
-        .corner_radius(10)
-        .inner_margin(egui::Margin::same(18))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             content(ui);
@@ -1632,7 +1626,7 @@ fn empty_card(ui: &mut egui::Ui, title: &str, hint: &str) {
         ui.label(egui::RichText::new(title).size(16.0).strong().color(MUTED));
         ui.label(egui::RichText::new(hint).color(MUTED));
     });
-    ui.add_space(10.0);
+    ui.add_space(6.0);
 }
 
 fn unavailable_card(ui: &mut egui::Ui, title: &str, reason: &str) {
@@ -1650,7 +1644,7 @@ fn unavailable_card(ui: &mut egui::Ui, title: &str, reason: &str) {
                 .color(MUTED),
         );
     });
-    ui.add_space(10.0);
+    ui.add_space(6.0);
 }
 
 fn reading_card(ui: &mut egui::Ui) {
@@ -1671,7 +1665,7 @@ fn pill(ui: &mut egui::Ui, color: egui::Color32, text: &str) {
         .fill(color.gamma_multiply(0.12))
         .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.6)))
         .corner_radius(10)
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .inner_margin(egui::Margin::symmetric(6, 2))
         .show(ui, |ui| {
             ui.label(egui::RichText::new(text).size(10.0).strong().color(color));
         });
@@ -1679,7 +1673,7 @@ fn pill(ui: &mut egui::Ui, color: egui::Color32, text: &str) {
 
 fn primary_copy(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add_sized(
-        [82.0, 36.0],
+        [76.0, 28.0],
         egui::Button::new(egui::RichText::new(text).strong())
             .fill(SELECTED)
             .stroke(egui::Stroke::new(1.0_f32, ACCENT)),

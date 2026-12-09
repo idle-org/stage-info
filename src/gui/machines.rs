@@ -288,7 +288,7 @@ impl App {
             return;
         }
         let rows = self.rows();
-        ui.add_space(18.0);
+        ui.add_space(10.0);
         let online = rows
             .iter()
             .filter(|r| matches!(r.status, PeerStatus::Online | PeerStatus::ListedOnly))
@@ -660,18 +660,18 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
             if row.status == PeerStatus::Online { 1.5_f32 } else { 1.0_f32 },
             if row.status == PeerStatus::Online { color.gamma_multiply(0.7) } else { BORDER },
         ))
-        .corner_radius(10)
-        .inner_margin(egui::Margin::same(16))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let full = super::full_info(ui);
             ui.horizontal_wrapped(|ui| {
                 if row.identity.role.is_empty() {
-                    ui.label(egui::RichText::new("No role set").size(20.0).italics().color(MUTED));
+                    ui.label(egui::RichText::new("No role set").size(17.0).italics().color(MUTED));
                 } else {
                     ui.label(
                         egui::RichText::new(&row.identity.role)
-                            .size(24.0)
+                            .size(20.0)
                             .strong()
                             .color(if dim { MUTED } else { egui::Color32::WHITE }),
                     );
@@ -703,7 +703,7 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                 Some(summary) if !summary.networks.is_empty() => {
                     for line in &summary.networks {
                         ui.add(
-                            egui::Label::new(egui::RichText::new(line).size(15.0).strong())
+                            egui::Label::new(egui::RichText::new(line).size(14.0).strong())
                                 .selectable(true),
                         );
                     }
@@ -720,7 +720,7 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
             }
             if let Some(summary) = &row.summary {
                 for (line, differs) in &summary.displays {
-                    let text = egui::RichText::new(line).size(14.0);
+                    let text = egui::RichText::new(line).size(13.0);
                     ui.add(
                         egui::Label::new(if *differs { text.color(WARNING) } else { text })
                             .selectable(true),
@@ -853,13 +853,13 @@ fn details_body(
     if row.identity.role.is_empty() {
         ui.label(
             egui::RichText::new("No role set")
-                .size(22.0)
+                .size(19.0)
                 .italics()
                 .color(MUTED),
         );
     } else {
         ui.add(
-            egui::Label::new(egui::RichText::new(&row.identity.role).size(28.0).strong())
+            egui::Label::new(egui::RichText::new(&row.identity.role).size(22.0).strong())
                 .selectable(true),
         );
     }

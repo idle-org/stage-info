@@ -94,7 +94,7 @@ fn main() -> ExitCode {
                 .with_inner_size(if args.capture.is_some() {
                     [860.0, 1000.0]
                 } else {
-                    [820.0, 680.0]
+                    [760.0, 620.0]
                 })
                 .with_min_inner_size([420.0, 360.0]),
             ..Default::default()
