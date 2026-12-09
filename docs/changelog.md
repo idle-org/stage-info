@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.5 — 2026-12-09
+
 - **A new version keeps the previous one's settings.** A copy started without
   `stage-info.json` looks for the most recently saved preferences of another
   copy (the one the sign-in entry starts, sibling release or Config Central
