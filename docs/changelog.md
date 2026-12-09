@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.1 — 2026-12-09
+
 - **Match signal to desktop tries another way.** It now first sets the
   output's own mode again with the graphics driver's scaling turned off
   (`ChangeDisplaySettingsEx` with `DMDFO_DEFAULT`, tested first, session only),
