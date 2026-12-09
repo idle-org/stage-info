@@ -92,6 +92,14 @@ signal back at once and says what each way gave. If a driver control panel
 (NVIDIA, AMD, Intel) forces "GPU scaling", switch it to display scaling there. The button is unavailable for duplicated outputs, virtual or remote
 outputs, and with example data; change those in Windows display settings.
 
+**Let the driver scale to the screen's mode (Windows, Full info).** The
+reverse, for testing or a screen that needs it: on an output that already sends
+its desktop size, it turns the graphics driver's scaling back on, so the output
+sends the screen's own mode (for example 4K) and the driver scales the desktop
+to it. Same confirmation: **Keep** within 15 seconds or the previous signal
+comes back. If the signal stays the same, the screen's own mode is already the
+desktop size and there is nothing to scale.
+
 ## 5. Other show computers — Machines
 
 ![Machines tab](images/07-machines.png)

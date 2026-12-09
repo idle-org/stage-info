@@ -1,5 +1,6 @@
-//! "Match signal to desktop" (Windows): apply for the session, ask the user to
-//! keep it within a countdown, otherwise restore the previous signal. Every
+//! "Match signal to desktop" and its reverse, "Let the driver scale"
+//! (Windows): apply for the session, ask the user to keep it within a
+//! countdown, otherwise restore the previous signal. Every
 //! driver call runs off the UI thread; closing the window restores.
 use super::{ACCENT, App, GOOD, MUTED, WARNING, banner};
 use crate::{
@@ -19,7 +20,10 @@ pub const CONFIRM_WITHIN: Duration = Duration::from_secs(15);
 pub(super) struct MatchRequest {
     pub display: String,
     pub source: String,
+    /// The desktop size in the signal's orientation.
     pub size: Pixels,
+    /// The reverse: let the driver scale the desktop to the screen's mode.
+    pub scale: bool,
 }
 
 /// What the display cards need to offer the button.
@@ -46,8 +50,18 @@ enum Step {
 
 pub(super) struct Job {
     display: String,
+    /// The signal asked for; once applied, the signal really sent.
     size: Pixels,
+    scale: bool,
     step: Step,
+}
+
+/// A change waiting for Keep, taken out of its job to be finished.
+struct Confirmed {
+    display: String,
+    size: Pixels,
+    scale: bool,
+    applied: Box<Applied>,
 }
 
 #[derive(Default)]
@@ -90,17 +104,31 @@ impl App {
             display,
             source,
             size,
+            scale,
         } = request;
         self.display_match.notice = None;
         self.display_match.job = Some(Job {
             display,
             size,
-            step: Step::Applying(spawn(move || display_mode::apply(&source, size))),
+            scale,
+            step: Step::Applying(spawn(move || {
+                if scale {
+                    display_mode::scale(&source, size)
+                } else {
+                    display_mode::apply(&source, size)
+                }
+            })),
         });
     }
 
     /// Keep or restore a confirmed-pending change, on the worker thread.
-    fn finish(&mut self, display: String, size: Pixels, applied: Box<Applied>, keep: bool) {
+    fn finish(&mut self, confirmed: Confirmed, keep: bool) {
+        let Confirmed {
+            display,
+            size,
+            scale,
+            applied,
+        } = confirmed;
         let done = spawn(move || {
             if keep {
                 // If Windows will not save it, do not leave a half-kept size.
@@ -114,18 +142,25 @@ impl App {
         self.display_match.job = Some(Job {
             display,
             size,
+            scale,
             step: Step::Finishing { kept: keep, done },
         });
     }
 
     /// Take the job if it is waiting for confirmation.
-    fn take_confirm(&mut self) -> Option<(String, Pixels, Box<Applied>)> {
+    fn take_confirm(&mut self) -> Option<Confirmed> {
         match self.display_match.job.take()? {
             Job {
                 display,
                 size,
+                scale,
                 step: Step::Confirm { applied, .. },
-            } => Some((display, size, applied)),
+            } => Some(Confirmed {
+                display,
+                size,
+                scale,
+                applied,
+            }),
             other => {
                 self.display_match.job = Some(other);
                 None
@@ -139,11 +174,12 @@ impl App {
             return;
         };
         ctx.request_repaint_after(Duration::from_millis(250));
-        let (display, size) = (job.display.clone(), job.size);
+        let (display, size, scale) = (job.display.clone(), job.size, job.scale);
         match &mut job.step {
             Step::Applying(receiver) => match receiver.try_recv() {
                 Err(TryRecvError::Empty) => {}
                 Ok(Ok(applied)) => {
+                    job.size = applied.size;
                     job.step = Step::Confirm {
                         applied: Box::new(applied),
                         deadline: Instant::now() + CONFIRM_WITHIN,
@@ -158,9 +194,9 @@ impl App {
             },
             Step::Confirm { deadline, .. } => {
                 if Instant::now() >= *deadline
-                    && let Some((display, size, applied)) = self.take_confirm()
+                    && let Some(confirmed) = self.take_confirm()
                 {
-                    self.finish(display, size, applied, false);
+                    self.finish(confirmed, false);
                 }
             }
             Step::Finishing { kept, done } => {
@@ -168,10 +204,12 @@ impl App {
                 match done.try_recv() {
                     Err(TryRecvError::Empty) => {}
                     Ok(Ok(())) if kept => {
-                        self.end_match(
-                            true,
-                            format!("{display}: the signal is now {size}, matching its desktop."),
-                        );
+                        let what = if scale {
+                            format!("the driver now scales the desktop to a {size} signal")
+                        } else {
+                            format!("the signal is now {size}, matching its desktop")
+                        };
+                        self.end_match(true, format!("{display}: {what}."));
                     }
                     Ok(Ok(())) => {
                         self.end_match(
@@ -219,10 +257,17 @@ impl App {
             .show(ctx, |ui| match &job.step {
                 Step::Confirm { deadline, .. } => {
                     let left = deadline.saturating_duration_since(Instant::now()).as_secs() + 1;
-                    ui.label(format!(
-                        "{}: the output now sends {}, the same as its desktop.",
-                        job.display, job.size
-                    ));
+                    ui.label(if job.scale {
+                        format!(
+                            "{}: the output now sends {}, scaled from its desktop by the driver.",
+                            job.display, job.size
+                        )
+                    } else {
+                        format!(
+                            "{}: the output now sends {}, the same as its desktop.",
+                            job.display, job.size
+                        )
+                    });
                     ui.label(
                         egui::RichText::new(format!("The previous signal comes back in {left} s."))
                             .strong()
@@ -252,9 +297,9 @@ impl App {
                 }
             });
         if let Some(keep) = decision
-            && let Some((display, size, applied)) = self.take_confirm()
+            && let Some(confirmed) = self.take_confirm()
         {
-            self.finish(display, size, applied, keep);
+            self.finish(confirmed, keep);
         }
     }
 
@@ -282,8 +327,8 @@ impl App {
 
     /// Closing the window never leaves an unconfirmed signal behind.
     pub(super) fn restore_unconfirmed(&mut self) {
-        if let Some((_, _, applied)) = self.take_confirm() {
-            let _ = display_mode::restore(&applied);
+        if let Some(confirmed) = self.take_confirm() {
+            let _ = display_mode::restore(&confirmed.applied);
         }
     }
 }
@@ -295,21 +340,33 @@ pub(super) fn match_button(
     display: &crate::model::Display,
     duplicated: bool,
 ) -> Option<MatchRequest> {
-    let size = display_mode::signal_for_desktop(display)?;
+    let (size, scale) = match display_mode::signal_for_desktop(display) {
+        Some(size) => (size, false),
+        None => (display_mode::scaling_offer(display)?, true),
+    };
     let reason = display_mode::unavailable_reason(display, duplicated);
-    let label = format!("Match signal to desktop ({size})");
+    let label = if scale {
+        "Let the driver scale to the screen's mode".to_string()
+    } else {
+        format!("Match signal to desktop ({size})")
+    };
     let enabled = reason.is_none() && !offer.demo && !offer.busy;
     let hover = if offer.demo {
         "Not available with example data"
     } else if offer.busy {
         "Another display change is in progress"
     } else {
-        reason.unwrap_or(
+        reason.unwrap_or(if scale {
+            "Turns the graphics driver's scaling back on: the output sends the screen's own \
+             mode and the driver scales the desktop to it. The desktop does not change. The \
+             screen may go dark for a moment; the previous signal comes back unless you keep \
+             it within 15 s."
+        } else {
             "Makes this output send its desktop's own size, so the graphics driver stops \
              scaling the picture. The desktop does not change; the screen or switcher must \
              accept that size. The screen may go dark for a moment; the previous signal \
-             comes back unless you keep it within 15 s.",
-        )
+             comes back unless you keep it within 15 s."
+        })
     };
     let clicked = ui
         .add_enabled(
@@ -323,5 +380,6 @@ pub(super) fn match_button(
         display: display.name.clone(),
         source: display.source.clone().unwrap_or_default(),
         size,
+        scale,
     })
 }

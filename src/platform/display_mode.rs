@@ -36,6 +36,16 @@ pub fn signal_for_desktop(display: &Display) -> Option<Pixels> {
     })
 }
 
+/// Desktop size (in the signal's orientation) of an output that already
+/// sends it, for "Let the driver scale" (the reverse change). `None` when the
+/// signal differs or either size is unknown.
+pub fn scaling_offer(display: &Display) -> Option<Pixels> {
+    if !display.matches() {
+        return None;
+    }
+    display.signal
+}
+
 /// Why the change cannot be offered for this display, if it cannot.
 pub fn unavailable_reason(display: &Display, duplicated: bool) -> Option<&'static str> {
     if display.source.is_none() {
@@ -139,7 +149,8 @@ mod native {
     };
     use windows::Win32::Graphics::Gdi::{
         CDS_RESET, CDS_TEST, CDS_TYPE, CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW, DEVMODEW,
-        DM_DISPLAYFIXEDOUTPUT, DMDFO_DEFAULT, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+        DM_DISPLAYFIXEDOUTPUT, DMDFO_DEFAULT, DMDFO_STRETCH, ENUM_CURRENT_SETTINGS,
+        EnumDisplaySettingsW,
     };
     use windows::core::PCWSTR;
 
@@ -176,7 +187,7 @@ mod native {
         change_settings_result(code.0)
     }
 
-    fn unscaled_mode(source: &str) -> Result<Modes, String> {
+    fn fixed_output_mode(source: &str, scaled: bool) -> Result<Modes, String> {
         let name = device_name(source);
         let device = PCWSTR(name.as_ptr());
         let mut mode = DEVMODEW {
@@ -192,7 +203,8 @@ mod native {
         // Only the scaling choice changes: size, rate, position stay.
         mode.dmFields |= DM_DISPLAYFIXEDOUTPUT;
         // Display devices use the display (second) variant of the union.
-        mode.Anonymous1.Anonymous2.dmDisplayFixedOutput = DMDFO_DEFAULT;
+        mode.Anonymous1.Anonymous2.dmDisplayFixedOutput =
+            if scaled { DMDFO_STRETCH } else { DMDFO_DEFAULT };
         // Without CDS_UPDATEREGISTRY the change lasts for this session only.
         for flags in [CDS_TEST, CDS_TYPE(0) | CDS_RESET] {
             change_mode(source, Some(&mode), flags)?;
@@ -297,6 +309,14 @@ mod native {
     /// what it sends.
     /// Waits up to [`super::SETTLE`] for the driver to finish switching.
     fn sends(source: &str, size: Pixels) -> Result<Config, Option<Pixels>> {
+        sends_where(source, |sent| sent == Some(size)).map(|(config, _)| config)
+    }
+
+    /// Like [`sends`], for any wanted signal; returns the layout and signal.
+    fn sends_where(
+        source: &str,
+        wanted: impl Fn(Option<Pixels>) -> bool,
+    ) -> Result<(Config, Pixels), Option<Pixels>> {
         let started = std::time::Instant::now();
         loop {
             let now = query_display_config().ok();
@@ -305,8 +325,8 @@ mod native {
                     .ok()
                     .and_then(|index| signal_of(config, index))
             });
-            match now {
-                Some(now) if sent == Some(size) => return Ok(now),
+            match (now, sent) {
+                (Some(now), Some(sent)) if wanted(Some(sent)) => return Ok((now, sent)),
                 _ if started.elapsed() >= super::SETTLE => return Err(sent),
                 _ => std::thread::sleep(std::time::Duration::from_millis(250)),
             }
@@ -328,13 +348,42 @@ mod native {
         }
     }
 
+    /// The reverse change: driver scaling on (`DMDFO_STRETCH`), so the
+    /// driver sends the screen's own mode and scales the desktop to it.
+    pub fn scale(source: &str, desktop: Pixels) -> Result<Applied, String> {
+        let previous = query_display_config()?;
+        path_of(&previous, source)?;
+        let modes = fixed_output_mode(source, true)?;
+        match sends_where(source, |sent| sent.is_some_and(|s| s != desktop)) {
+            Ok((applied, size)) => Ok(Applied {
+                source: source.to_string(),
+                size,
+                previous,
+                applied,
+                modes: Some(modes),
+            }),
+            Err(_) => {
+                let put = put_back(source, &previous, Some(&modes));
+                Err(format!(
+                    "the graphics driver still sends {desktop}: this screen's own mode is \
+                     probably that size, so there is nothing to scale{}",
+                    if put.is_ok() {
+                        ""
+                    } else {
+                        "; check Windows display settings"
+                    }
+                ))
+            }
+        }
+    }
+
     pub fn apply(source: &str, size: Pixels) -> Result<Applied, String> {
         let previous = query_display_config()?;
         let index = path_of(&previous, source)?;
         let mut outcomes = Vec::new();
         for way in ["driver scaling off", "identity path"] {
             let attempt = if way == "driver scaling off" {
-                unscaled_mode(source).map(Some)
+                fixed_output_mode(source, false).map(Some)
             } else {
                 identity_path(&previous, index).map(|()| None)
             };
@@ -404,6 +453,19 @@ pub fn apply(source: &str, size: Pixels) -> Result<Applied, String> {
     #[cfg(not(windows))]
     {
         let _ = (source, size);
+        Err(ONLY_WINDOWS.into())
+    }
+}
+
+/// The reverse of [`apply`]: let the graphics driver scale the desktop to the
+/// screen's own mode again, for this session. `desktop` is the desktop size
+/// in the signal's orientation (the signal it sends now). Blocking.
+pub fn scale(source: &str, desktop: Pixels) -> Result<Applied, String> {
+    #[cfg(windows)]
+    return native::scale(source, desktop);
+    #[cfg(not(windows))]
+    {
+        let _ = (source, desktop);
         Err(ONLY_WINDOWS.into())
     }
 }
@@ -513,6 +575,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn scaling_is_offered_only_where_the_signal_matches() {
+        let displays = demo().displays.unwrap();
+        // Display 1 is scaled already; display 2 sends its desktop size.
+        assert_eq!(scaling_offer(&displays[0]), None);
+        assert_eq!(scaling_offer(&displays[1]), displays[1].signal);
+        // Unknown signal: nothing to compare.
+        assert_eq!(scaling_offer(&displays[2]), None);
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn other_systems_refuse_without_touching_anything() {
@@ -521,5 +593,6 @@ mod tests {
             panic!("must refuse")
         };
         assert!(error.contains("only available on Windows"));
+        assert!(scale("x", Pixels(1, 1)).is_err());
     }
 }

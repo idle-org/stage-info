@@ -1324,6 +1324,12 @@ fn display_card(
             {
                 actions.match_display = Some(request);
             }
+        } else if detailed
+            && let Some(offer) = offer
+            && let Some(request) = display_match::match_button(ui, offer, d, !duplicates.is_empty())
+        {
+            // The reverse, for testing or screens that need it: Full info only.
+            actions.match_display = Some(request);
         }
         if detailed && let Some(rotation) = d.rotation.filter(|r| *r != Rotation::None) {
             ui.label(
@@ -1831,6 +1837,7 @@ mod tests {
             display: "Missing output".into(),
             source: r"\\.\STAGEINFO-NO-SUCH-DISPLAY".into(),
             size: crate::model::Pixels(1920, 1080),
+            scale: false,
         });
         assert!(app.display_match.busy());
         let ctx = egui::Context::default();
@@ -1863,12 +1870,25 @@ mod tests {
                 .any(|t| t == "DISPLAY NOT CHANGED")
         );
         app.restore_unconfirmed();
+        // The reverse ("Let the driver scale") ends the same way.
+        app.start_match(display_match::MatchRequest {
+            display: "Missing output".into(),
+            source: r"\\.\STAGEINFO-NO-SUCH-DISPLAY".into(),
+            size: crate::model::Pixels(1920, 1080),
+            scale: true,
+        });
+        while app.display_match.busy() {
+            assert!(Instant::now() < deadline, "display change never finished");
+            let _ = ctx.run(input([780.0, 640.0], vec![]), |ctx| app.show(ctx));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         // Demo sessions never start a change.
         let mut demo = App::new(Ok(Config::default()), None, true);
         demo.start_match(display_match::MatchRequest {
             display: "x".into(),
             source: "x".into(),
             size: crate::model::Pixels(1, 1),
+            scale: false,
         });
         assert!(!demo.display_match.busy());
     }

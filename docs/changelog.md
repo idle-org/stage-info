@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Let the driver scale to the screen's mode.** The reverse of Match signal to
+  desktop, with **Full info** on an output already sending its desktop size:
+  turns the driver's scaling back on (`DMDFO_STRETCH`), so the output sends the
+  screen's own mode. Same test, session-only apply, check of the signal sent,
+  Keep and 15 s restore. Not yet tried on real hardware.
+
 - **Match signal to desktop: no more false "Display not changed".** On real
   hardware (0.10.2) turning driver scaling off worked, but the check read the
   signal before the driver had switched, reported a failure, and the restore

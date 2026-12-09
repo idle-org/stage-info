@@ -19,7 +19,7 @@ for users unless a task says otherwise. See `docs/plan.md`.
   and preferences portable beside the executable.
 - The only system setting it changes, besides the startup entry below, is the
   Windows-only "Match signal to
-  desktop" (`src/platform/display_mode.rs`): keep its validation (CDS_TEST,
+  desktop" and its reverse "Let the driver scale" (`src/platform/display_mode.rs`): keep its validation (CDS_TEST,
   SDC_VALIDATE), session-only apply, check of the signal really sent, and countdown restore.
 - "Start Stage Info when I sign in" (`src/platform/autostart.rs`) writes or
   removes one per-user startup entry, only on the user's click, never with

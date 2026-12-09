@@ -71,7 +71,11 @@ it changed the signal there (confirmed by the owner). Keep and restore use the
 way that made the change: for the first, the output's mode is saved with
 `CDS_UPDATEREGISTRY` or put back from the mode read before (then Windows' saved
 mode), because re-applying the layout does not undo `DMDFO_DEFAULT`. The check
-waits up to 5 s for the driver to report the new signal. It never
+waits up to 5 s for the driver to report the new signal. Its reverse, **Let the
+driver scale to the screen's mode** (owner's request, for testing and the
+screens that need it), sets `DMDFO_STRETCH` the same way and is shown only with
+Full info, on non-duplicated outputs already sending their desktop size; it
+succeeds when the signal then differs from the desktop size. It never
 changes the desktop, its position or other outputs; it is limited to local,
 non-duplicated, non-virtual outputs; it is validated (`CDS_TEST`, `SDC_VALIDATE`),
 applied without saving, checked against the signal really sent (put back at once
