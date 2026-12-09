@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Machines tab: Details works again.** A click area laid over each machine
+  card took every click, so its Details, Change IP address… and Start/Restart
+  PPT Video Monitor… buttons did nothing (right-click still worked). The card now
+  takes clicks only where no button is, and clicking the card itself opens the
+  details, as the tab says. A headless click test covers the button and the card.
 - **Releases are copied to Gitea.** After publishing on GitHub, the release
   workflow creates the same release (title, message, files) on the Gitea mirror
   with `scripts/gitea_release.py`, once the mirrored tag is there. Tested against

@@ -614,7 +614,10 @@ fn peer_menu(response: &egui::Response, row: &Row, actions: &mut Actions) {
 fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
     let color = status_color(row.status);
     let dim = matches!(row.status, PeerStatus::Offline);
-    let response = egui::Frame::new()
+    // The card senses clicks below its own buttons (registered first), so the
+    // Details/launch/IP buttons and selectable text still receive theirs.
+    let card = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+        egui::Frame::new()
         .fill(if dim { PANEL.gamma_multiply(0.6) } else { PANEL })
         .stroke(egui::Stroke::new(
             if row.status == PeerStatus::Online { 1.5_f32 } else { 1.0_f32 },
@@ -772,11 +775,15 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                 details
             })
             .inner
-        });
-    if response.inner {
+        })
+        .inner
+    });
+    let response = card
+        .response
+        .on_hover_text("Click for everything this machine shares");
+    if card.inner || response.clicked() {
         actions.open_details = Some(row.id.clone());
     }
-    let response = response.response.interact(egui::Sense::click());
     peer_menu(&response, row, actions);
     ui.add_space(8.0);
 }
@@ -955,5 +962,70 @@ mod tests {
         assert_eq!(summary.notes, ["Displays unavailable: no display API"]);
         broken.displays = Ok(vec![]);
         assert_eq!(summarize(&broken).displays[0].0, "No active displays");
+    }
+
+    /// Renders one card and returns the actions it produced plus its rect.
+    fn card_frame(
+        ctx: &egui::Context,
+        row: &Row,
+        events: Vec<egui::Event>,
+    ) -> (Actions, egui::Rect) {
+        let mut actions = Actions::default();
+        let mut rect = egui::Rect::NOTHING;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(780.0, 640.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                peer_card(ui, row, &mut actions);
+                rect = ui.min_rect();
+            });
+        });
+        (actions, rect)
+    }
+
+    fn click(ctx: &egui::Context, row: &Row, at: egui::Pos2) -> Actions {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = card_frame(ctx, row, vec![egui::Event::PointerMoved(at), button(true)]);
+        card_frame(ctx, row, vec![button(false)]).0
+    }
+
+    #[test]
+    fn card_details_button_and_card_click_open_details() {
+        let row = &demo_rows()[0];
+        let ctx = egui::Context::default();
+        let (_, card) = card_frame(&ctx, row, vec![]);
+        // Buttons sense clicks only; the bottom-left one is "Details".
+        let details = ctx.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|w| w.sense == egui::Sense::click() && w.rect != card)
+                .filter(|w| card.contains_rect(w.rect))
+                .map(|w| w.rect)
+                .max_by(|a, b| {
+                    a.top()
+                        .total_cmp(&b.top())
+                        .then(b.left().total_cmp(&a.left()))
+                })
+                .expect("the card shows a Details button")
+        });
+        let actions = click(&ctx, row, details.center());
+        assert_eq!(actions.open_details.as_deref(), Some(row.id.as_str()));
+        // The card's own padding opens the details too.
+        let actions = click(&ctx, row, card.right_top() + egui::vec2(-4.0, 4.0));
+        assert_eq!(actions.open_details.as_deref(), Some(row.id.as_str()));
     }
 }
