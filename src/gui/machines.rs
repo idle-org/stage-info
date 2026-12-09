@@ -940,6 +940,12 @@ fn details_body(
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
         }
     }
+    collection_heading(ui, "COMPUTER", None);
+    detail_grid(
+        ui,
+        &format!("peer-system-{}", row.id),
+        &super::system_rows(snapshot.system.as_ref()),
+    );
     collection_heading(
         ui,
         "SHOW APPLICATIONS",

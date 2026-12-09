@@ -44,6 +44,8 @@ pub enum Tab {
     Network,
     Displays,
     Machines,
+    /// OS version, uptime, power and sound output. Config version 4 and later.
+    Computer,
 }
 
 fn default_true() -> bool {
@@ -236,6 +238,14 @@ impl Default for Config {
     }
 }
 
+/// The `version` of a preferences text, when readable.
+fn value_version(text: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()?
+        .get("version")?
+        .as_u64()
+}
+
 /// Trim and bound a role; control characters are removed.
 pub fn clean_role(role: &str) -> String {
     role.chars()
@@ -297,6 +307,11 @@ impl Config {
             }
             None => return Err("Config needs an integer version field".into()),
         };
+        if config.start_tab == Tab::Computer
+            && value_version(text).is_some_and(|version| version < 4)
+        {
+            return Err("start_tab \"computer\" needs config version 4".into());
+        }
         if config.role.chars().count() > ROLE_MAX_CHARS {
             return Err(format!("role is longer than {ROLE_MAX_CHARS} characters"));
         }

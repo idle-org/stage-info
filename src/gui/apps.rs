@@ -47,7 +47,7 @@ pub(super) struct AppsUi {
     /// A request to another machine awaiting local confirmation, and its title.
     remote_confirm: Option<(super::RemoteLaunch, String)>,
     /// The "Manage applications" window is open.
-    manage_open: bool,
+    pub(super) manage_open: bool,
     /// Location fields being edited, by application id.
     path_edits: HashMap<String, String>,
     /// Result of "Find", by application id.
@@ -253,7 +253,7 @@ impl App {
         }
     }
 
-    fn open_manage(&mut self) {
+    pub(super) fn open_manage(&mut self) {
         self.apps.manage_open = true;
         self.apps.manage_error = None;
         self.apps.found.clear();
@@ -330,7 +330,8 @@ impl App {
         egui::Window::new(egui::RichText::new("Show applications").strong())
             .id(egui::Id::new("manage-applications"))
             .open(&mut open)
-            .default_size([760.0, 560.0])
+            .default_size([780.0, 560.0])
+            .min_width(720.0)
             .vscroll(true)
             .show(ctx, |ui| {
                 ui.label(
@@ -361,13 +362,19 @@ impl App {
                                 changed = true;
                             }
                             ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(&spec.name).strong());
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(&spec.name).strong())
+                                        .extend(),
+                                );
                                 let process = spec.executable().unwrap_or_default();
                                 let kind = if spec.custom { "added" } else { spec.category.label() };
-                                ui.label(
-                                    egui::RichText::new(format!("{kind} · {process}"))
-                                        .size(11.0)
-                                        .color(MUTED),
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("{kind} · {process}"))
+                                            .size(11.0)
+                                            .color(MUTED),
+                                    )
+                                    .extend(),
                                 );
                             });
                             let mut launch = spec.launchable;
@@ -385,10 +392,9 @@ impl App {
                             }
                             ui.vertical(|ui| {
                                 let edit = self.apps.path_edits.entry(spec.id.clone()).or_default();
-                                let field = ui.add(
-                                    egui::TextEdit::singleline(edit)
-                                        .hint_text("found automatically")
-                                        .desired_width(300.0),
+                                let field = ui.add_sized(
+                                    [300.0, 22.0],
+                                    egui::TextEdit::singleline(edit).hint_text("found automatically"),
                                 );
                                 if field.lost_focus() {
                                     let text = edit.clone();

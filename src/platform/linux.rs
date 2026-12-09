@@ -1,8 +1,8 @@
 //! Linux collectors: `getifaddrs` plus sysfs/procfs details, core Wayland outputs
 //! and X11 RandR.
 use super::classify::{
-    connector_from_output_name, gcd, parse_proc_ipv6_route, parse_proc_route, sort_displays,
-    sort_networks,
+    connector_from_output_name, edid_preferred, gcd, parse_proc_ipv6_route, parse_proc_route,
+    sort_displays, sort_networks,
 };
 use super::unix_net::network_interfaces;
 use crate::model::{
@@ -26,6 +26,7 @@ pub fn collect() -> Snapshot {
         applications: Ok(Vec::new()),
         notes: Vec::new(),
         launchable: Vec::new(),
+        system: None,
     }
 }
 
@@ -135,6 +136,11 @@ fn wayland_displays() -> Result<Vec<Display>, String> {
                 .name
                 .as_deref()
                 .map_or((None, None), connector_from_output_name);
+            let preferred = output
+                .name
+                .as_deref()
+                .and_then(sysfs_edid)
+                .and_then(|edid| edid_preferred(&edid));
             let name = output
                 .description
                 .or(output.make_model)
@@ -148,6 +154,8 @@ fn wayland_displays() -> Result<Vec<Display>, String> {
                 signal: Some(Pixels(width, height)),
                 refresh_rate: RefreshRate::new(refresh_millihertz, 1_000).ok(),
                 rotation: output.rotation,
+                preferred: preferred.map(|(size, _)| size),
+                preferred_refresh_rate: preferred.and_then(|(_, rate)| rate),
                 ..Display::default()
             })
         })
@@ -189,6 +197,23 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
             _ => {}
         }
     }
+}
+
+/// The EDID of a connector, e.g. `HDMI-A-1`, from `/sys/class/drm/card*-HDMI-A-1/edid`.
+fn sysfs_edid(connector: &str) -> Option<Vec<u8>> {
+    if connector.is_empty() || connector.contains('/') {
+        return None;
+    }
+    let suffix = format!("-{connector}");
+    fs::read_dir("/sys/class/drm")
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
+        .find_map(|entry| {
+            fs::read(entry.path().join("edid"))
+                .ok()
+                .filter(|e| !e.is_empty())
+        })
 }
 
 /// Wayland transforms are counter-clockwise; the model stores clockwise rotation.
@@ -262,7 +287,10 @@ fn randr_rotation(bits: u16) -> Option<Rotation> {
 fn x11_displays() -> Result<Vec<Display>, String> {
     use x11rb::{
         connection::Connection as _,
-        protocol::randr::{self, ConnectionExt as _},
+        protocol::{
+            randr::{self, ConnectionExt as _},
+            xproto::ConnectionExt as _,
+        },
     };
     let (connection, screen_index) = x11rb::connect(None).map_err(|error| error.to_string())?;
     let root = connection.setup().roots[screen_index].root;
@@ -276,6 +304,12 @@ fn x11_displays() -> Result<Vec<Display>, String> {
         .ok()
         .and_then(|cookie| cookie.reply().ok())
         .map(|reply| reply.output);
+    let edid_atom = connection
+        .intern_atom(true, b"EDID")
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .map(|reply| reply.atom)
+        .filter(|atom| *atom != x11rb::NONE);
     let mut displays = Vec::new();
     for output_id in &resources.outputs {
         let output = connection
@@ -299,6 +333,23 @@ fn x11_displays() -> Result<Vec<Display>, String> {
         let double_scan = flags & u32::from(randr::ModeFlag::DOUBLE_SCAN) != 0;
         let name = String::from_utf8_lossy(&output.name).into_owned();
         let (connector, kind) = connector_from_output_name(&name);
+        let preferred = edid_atom
+            .and_then(|atom| {
+                connection
+                    .randr_get_output_property(
+                        *output_id,
+                        atom,
+                        x11rb::protocol::xproto::AtomEnum::ANY,
+                        0,
+                        128,
+                        false,
+                        false,
+                    )
+                    .ok()?
+                    .reply()
+                    .ok()
+            })
+            .and_then(|reply| edid_preferred(&reply.data));
         displays.push(Display {
             connector: connector.map(Into::into),
             kind,
@@ -321,6 +372,8 @@ fn x11_displays() -> Result<Vec<Display>, String> {
                 ScanFormat::Progressive
             }),
             rotation: randr_rotation(u16::from(crtc.rotation)),
+            preferred: preferred.map(|(size, _)| size),
+            preferred_refresh_rate: preferred.and_then(|(_, rate)| rate),
             ..Display::default()
         });
     }

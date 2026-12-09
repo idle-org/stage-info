@@ -275,6 +275,7 @@ impl App {
             applications: Err(error),
             notes: Vec::new(),
             launchable: Vec::new(),
+            system: None,
         };
         self.updated = Some(Instant::now());
     }
@@ -380,6 +381,7 @@ impl App {
                     Tab::Network => "network_scroll",
                     Tab::Displays => "displays_scroll",
                     Tab::Machines => "machines_scroll",
+                    Tab::Computer => "computer_scroll",
                 };
                 let offer = self.match_offer();
                 let first_read = self.updated.is_none() && self.tab != Tab::Machines;
@@ -399,6 +401,7 @@ impl App {
                                 self.machines_strip(ui, &mut actions);
                             }
                             Tab::Machines => self.machines_tab(ui, &mut actions),
+                            Tab::Computer => self.computer_tab(ui),
                             Tab::Network => {
                                 network_details(
                                     ui,
@@ -765,6 +768,7 @@ fn navigation(
             (Tab::Network, "Network", networks),
             (Tab::Displays, "Displays", displays),
             (Tab::Machines, "Machines", machines),
+            (Tab::Computer, "Computer", None),
         ] {
             let selected = *current == tab;
             let label = count.map_or_else(|| label.into(), |count| format!("{label}  {count}"));
@@ -1300,6 +1304,13 @@ fn display_card(
             if let Some(bits) = d.bits_per_channel {
                 rows.push(("Color depth", format!("{bits} bits per channel")));
             }
+            if let Some(preferred) = d.preferred {
+                let rate = d
+                    .preferred_refresh_rate
+                    .map(|r| format!(" @ {}", r.label()))
+                    .unwrap_or_default();
+                rows.push(("Screen prefers (EDID)", format!("{preferred}{rate}")));
+            }
             detail_grid(ui, &format!("display-{}", d.name), &rows);
         }
         ui.label(
@@ -1370,6 +1381,58 @@ fn resolution(
 }
 
 // -------------------------------------------------------------------- pieces
+
+/// Rows describing the computer's own facts; unknown values say so.
+fn system_rows(system: Option<&crate::model::SystemInfo>) -> Vec<(&'static str, String)> {
+    let unknown = || "unavailable".to_string();
+    let Some(system) = system else {
+        return vec![("System", "not reported".into())];
+    };
+    vec![
+        ("System", system.os_version.clone().unwrap_or_else(unknown)),
+        (
+            "Uptime",
+            system
+                .uptime_seconds
+                .map_or_else(unknown, crate::model::uptime_label),
+        ),
+        ("Power", system.power_label().unwrap_or_else(unknown)),
+        (
+            "Sound output",
+            system.audio_output.clone().unwrap_or_else(unknown),
+        ),
+    ]
+}
+
+impl App {
+    /// The Computer tab: who this computer is and its state, for a handover.
+    fn computer_tab(&mut self, ui: &mut egui::Ui) {
+        section_heading(
+            ui,
+            "COMPUTER",
+            "This computer",
+            "What it runs and its state, for a handover. Other machines see the same in their details window.",
+        );
+        let unknown = || "unavailable".to_string();
+        let mut rows = vec![
+            (
+                "Computer name",
+                self.snapshot.computer.clone().unwrap_or_else(unknown),
+            ),
+            (
+                "Machine role",
+                if self.config.role.is_empty() {
+                    "not set".into()
+                } else {
+                    self.config.role.clone()
+                },
+            ),
+        ];
+        rows.extend(system_rows(self.snapshot.system.as_ref()));
+        rows.push(("Stage Info", env!("CARGO_PKG_VERSION").into()));
+        card(ui, |ui| detail_grid(ui, "computer-facts", &rows));
+    }
+}
 
 fn detail_grid(ui: &mut egui::Ui, id: &str, rows: &[(&str, String)]) {
     if rows.is_empty() {
@@ -1567,7 +1630,13 @@ mod tests {
     fn render_every_tab(app: &mut App) {
         for size in [[420.0, 360.0], [780.0, 640.0]] {
             let ctx = egui::Context::default();
-            for tab in [Tab::Overview, Tab::Network, Tab::Displays, Tab::Machines] {
+            for tab in [
+                Tab::Overview,
+                Tab::Network,
+                Tab::Displays,
+                Tab::Machines,
+                Tab::Computer,
+            ] {
                 app.tab = tab;
                 let first = ctx.run(input(size, vec![]), |ctx| app.show(ctx));
                 assert!(!first.shapes.is_empty());
@@ -1759,6 +1828,7 @@ mod tests {
             applications: Ok(model::demo().applications.unwrap()),
             notes: vec!["A platform note".into()],
             launchable: Vec::new(),
+            system: None,
         });
         render_every_tab(&mut app);
     }
@@ -1772,6 +1842,7 @@ mod tests {
             applications: Err("not detected".into()),
             notes: vec![],
             launchable: Vec::new(),
+            system: None,
         });
         render_every_tab(&mut app);
         app.snapshot.networks = Ok(vec![]);

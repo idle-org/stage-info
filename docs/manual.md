@@ -58,7 +58,14 @@ signal**, what actually leaves the computer, with the exact refresh rate
 (59.94 Hz is not 60 Hz) and progressive/interlaced scan. When they differ, the
 card says so and names the scaling: the graphics driver is resizing the picture,
 which often explains a soft image at a projector or switcher. Matching outputs
-and duplicated (cloned) outputs are labelled.
+and duplicated (cloned) outputs are labelled. **More details** also shows
+**Screen prefers (EDID)**: the mode the screen itself asks for (its preferred
+timing), read from the screen. It is only a preference, never what is sent.
+
+On macOS the card shows the desktop in pixels (the framebuffer, for example
+3024 × 1964 on a Retina panel at 200 %), the refresh rate and the screen's
+native mode; macOS does not say which signal leaves the computer, so **Active
+signal** stays unavailable.
 
 **Match signal to desktop (Windows).** Under a differing output, this button
 makes the output send the desktop's own size (for example a 1080p signal for a
@@ -116,6 +123,8 @@ The Overview tab shows the same list for this computer, with what each has open:
 **Manage applications…** (under the list) chooses what Stage Info watches and
 starts:
 
+![Manage applications](images/11-manage-applications.png)
+
 - **Watch**: untick to hide an application, here and on other machines.
 - **Start**: tick to offer **Start …** and **Restart …** for it (Windows). By
   default only PowerPoint Video Monitor has it.
@@ -171,6 +180,18 @@ machine once the change is kept.
 Untick sharing on untrusted networks: anyone on the local network can read what
 Stage Info shares. Everything else keeps working with sharing off.
 
+## 6. This computer — Computer
+
+![Computer tab](images/10-computer.png)
+
+The **Computer** tab is for a handover: computer name, machine role, operating
+system and version (for example *Windows 11 Pro 24H2 (build 26100.2605)*), time
+since it started, power (mains or battery, with the charge), the default sound
+output, and the Stage Info version. Other machines see the same in their
+details window, and **Copy summary** adds it as a `COMPUTER` block. A value
+that cannot be read says *unavailable*. On Linux the sound output comes from
+`pactl` (PulseAudio or PipeWire) when installed; macOS shows no sound output.
+
 ## Command line
 
 | Command | Does |
@@ -186,7 +207,7 @@ window and is not listed in `--help`. To retake every screenshot:
 
 ```sh
 mkdir -p /tmp/stage-info-shots
-printf '{"version":3,"sharing":false}\n' > /tmp/stage-info-shots/config.json
+printf '{"version":4,"sharing":false}\n' > /tmp/stage-info-shots/config.json
 cargo run --locked -p stage-info -- --demo-data \
   --config /tmp/stage-info-shots/config.json --capture /tmp/stage-info-shots
 for f in /tmp/stage-info-shots/*.ppm; do magick "$f" "docs/images/$(basename "${f%.ppm}").png"; done

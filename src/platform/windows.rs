@@ -5,7 +5,7 @@
 //! before interpretation, so translation rules are tested on every host.
 use super::classify::{
     RawAdapter, RawPath, RawSignal, RawSourceMode, RawUnicast, display_from_path,
-    network_from_adapter, sort_displays, sort_networks,
+    edid_registry_key, network_from_adapter, sort_displays, sort_networks,
 };
 use crate::model::{Display, Network, Snapshot};
 use std::ffi::c_void;
@@ -49,6 +49,7 @@ pub fn collect() -> Snapshot {
         applications: Ok(Vec::new()),
         notes: Vec::new(),
         launchable: Vec::new(),
+        system: None,
     }
 }
 
@@ -343,6 +344,9 @@ fn read_path(
         source_name,
         source_mode,
         monitor_name: monitor_name(target.adapterId, target.id),
+        edid: monitor_path(target.adapterId, target.id)
+            .and_then(|path| read_edid(&path))
+            .unwrap_or_default(),
         output_technology: target.outputTechnology.0,
         rotation: target.rotation.0,
         scaling: target.scaling.0,
@@ -396,6 +400,45 @@ fn monitor_name(adapter: LUID, id: u32) -> Option<String> {
         id,
     )
     .and_then(|p| utf16_field(&p.monitorFriendlyDeviceName))
+}
+
+fn monitor_path(adapter: LUID, id: u32) -> Option<String> {
+    device_info::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(
+        DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+        adapter,
+        id,
+    )
+    .and_then(|p| utf16_field(&p.monitorDevicePath))
+}
+
+/// The monitor's EDID from its device registry key (read-only).
+fn read_edid(device_path: &str) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY, RegGetValueW};
+    let key: Vec<u16> = edid_registry_key(device_path)?
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let value: Vec<u16> = "EDID".encode_utf16().chain(Some(0)).collect();
+    // EDID is 128 bytes per block; four blocks cover every common screen.
+    let mut buffer = vec![0u8; 512];
+    let mut size = buffer.len() as u32;
+    // SAFETY: NUL-terminated key and value names; `buffer` holds `size` bytes.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            windows::core::PCWSTR(key.as_ptr()),
+            windows::core::PCWSTR(value.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    if result != ERROR_SUCCESS {
+        return None;
+    }
+    buffer.truncate(size as usize);
+    Some(buffer)
 }
 
 fn advanced_color(adapter: LUID, id: u32) -> (Option<bool>, Option<u32>) {

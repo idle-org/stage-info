@@ -63,6 +63,14 @@
             1920,
             0
           ],
+          "preferred": [
+            3840,
+            2160
+          ],
+          "preferred_refresh_rate": {
+            "denominator": 1,
+            "numerator": 60
+          },
           "primary": false,
           "refresh_rate": {
             "denominator": 1001,
@@ -92,6 +100,14 @@
             0,
             0
           ],
+          "preferred": [
+            1920,
+            1080
+          ],
+          "preferred_refresh_rate": {
+            "denominator": 1,
+            "numerator": 60
+          },
           "primary": true,
           "refresh_rate": {
             "denominator": 1,
@@ -121,6 +137,8 @@
             0,
             0
           ],
+          "preferred": null,
+          "preferred_refresh_rate": null,
           "primary": true,
           "refresh_rate": null,
           "rotation": null,
@@ -235,7 +253,14 @@
       ],
       "status": "ok"
     },
-    "notes": []
+    "notes": [],
+    "system": {
+      "audio_output": "Speakers (example USB audio)",
+      "battery_percent": null,
+      "os_version": "Windows 11 Pro 24H2 (build 26100.2605)",
+      "power_source": "ac",
+      "uptime_seconds": 12300
+    }
   },
   "type": "info",
   "version": "0.8.7"

@@ -89,7 +89,10 @@ direction instead.
   show per-section errors, observation time and manual retry. Never turn failure
   into an empty successful result or overwrite live results with demo data.
 
-Suggested additions, in priority order (not implemented):
+Suggested additions, in priority order (all built by 2026-12-09: computer name,
+link state and the self-assigned warning, primary output, DHCP/gateway/DNS/MAC/
+link speed, IPv6 and VPN/virtual adapters, connector/rotation/OS scaling/HDR/bit
+depth, the EDID preferred mode, and the Computer tab):
 
 | Location | Information | Event use |
 | --- | --- | --- |
@@ -128,7 +131,11 @@ Suggested additions, in priority order (not implemented):
    outputs and X11 RandR; macOS and the BSDs share the `getifaddrs` network
    collector. Wayland leaves desktop size and scan format unavailable because
    its core protocol does not expose them; X11 keeps CRTC and mode pixels separate.
-   Add CoreGraphics displays on macOS later. FreeBSD CI compiles the shared Unix
+   macOS reads displays through public CoreGraphics calls (`platform/macos.rs`):
+   framebuffer pixels as the desktop, refresh, rotation, mirroring and the
+   native mode as the screen's preference; macOS does not report the signal, so
+   it stays unavailable. Type-checked with clippy for `aarch64-apple-darwin`;
+   not yet run on a Mac. FreeBSD CI compiles the shared Unix
    network collector and reports displays as unavailable.
 5. **Operator validation and portable packaging:** real Windows hardware with
    1080p desktop/4K signal, equal modes, clone/extend, 59.94 Hz, rotated output,

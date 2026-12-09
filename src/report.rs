@@ -58,6 +58,33 @@ pub fn text(snapshot: &Snapshot, role: &str, demo: bool) -> String {
         }
     }
 
+    if let Some(system) = &snapshot.system {
+        out.push_str("\nCOMPUTER\n");
+        let unknown = || "unavailable".to_string();
+        let _ = writeln!(
+            out,
+            "  System   {}",
+            system.os_version.clone().unwrap_or_else(unknown)
+        );
+        let _ = writeln!(
+            out,
+            "  Uptime   {}",
+            system
+                .uptime_seconds
+                .map_or_else(unknown, crate::model::uptime_label)
+        );
+        let _ = writeln!(
+            out,
+            "  Power    {}",
+            system.power_label().unwrap_or_else(unknown)
+        );
+        let _ = writeln!(
+            out,
+            "  Sound    {}",
+            system.audio_output.clone().unwrap_or_else(unknown)
+        );
+    }
+
     for note in &snapshot.notes {
         let _ = writeln!(out, "\nNote: {note}");
     }
@@ -132,6 +159,13 @@ fn display(out: &mut String, all: &[Display], d: &Display) {
         "    Signal   {}{timing}",
         d.signal.map_or_else(unknown, |p| p.to_string())
     );
+    if let Some(preferred) = d.preferred {
+        let rate = d
+            .preferred_refresh_rate
+            .map(|r| format!(" @ {}", r.label()))
+            .unwrap_or_default();
+        let _ = writeln!(out, "    Screen prefers {preferred}{rate} (EDID)");
+    }
     let mut extra = Vec::new();
     if d.differs() {
         extra.push("signal differs from desktop".to_string());

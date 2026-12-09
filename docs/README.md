@@ -13,7 +13,7 @@ admin rights, shell commands or localized `ipconfig` parsing:
 | --- | --- | --- |
 | Windows 10/11 | IP Helper `GetAdaptersAddresses` | `QueryDisplayConfig` and `DisplayConfigGetDeviceInfo` |
 | Linux | `getifaddrs`, sysfs, `/proc/net` routes | Core Wayland outputs or X11 RandR |
-| macOS | `getifaddrs` | Not yet: shown as unavailable |
+| macOS | `getifaddrs` | CoreGraphics (desktop pixels, refresh, native mode; the signal is not reported) |
 
 **[Read the manual](manual.md)** for a screenshot tour. Example (demo) data
 exists only for documentation and debugging: it needs the unlisted

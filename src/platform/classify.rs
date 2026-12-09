@@ -6,7 +6,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 use crate::model::{
     AdapterKind, Address, AddressOrigin, Display, DisplayKind, LinkState, Network, Pixels,
-    RefreshRate, Rotation, ScanFormat, mac_label,
+    PowerSource, RefreshRate, Rotation, ScanFormat, mac_label,
 };
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -362,6 +362,8 @@ pub struct RawPath {
     pub hdr: Option<bool>,
     pub bits_per_channel: Option<u32>,
     pub os_scale_percent: Option<u32>,
+    /// The monitor's EDID as stored by Windows; empty when not read.
+    pub edid: Vec<u8>,
 }
 
 const OUTPUT_OTHER: i32 = -1;
@@ -489,7 +491,63 @@ pub fn display_from_path(index: usize, raw: &RawPath) -> Display {
         os_scale_percent: raw.os_scale_percent,
         hdr: raw.hdr,
         bits_per_channel: raw.bits_per_channel.filter(|bits| *bits > 0),
+        preferred: edid_preferred(&raw.edid).map(|(size, _)| size),
+        preferred_refresh_rate: edid_preferred(&raw.edid).and_then(|(_, rate)| rate),
     }
+}
+
+// ---------------------------------------------------------------- EDID
+
+/// The mode a screen asks for: the first detailed timing descriptor of its
+/// EDID base block (bytes 54–71), which EDID 1.3 and later define as the
+/// preferred timing. `None` for anything that is not a valid EDID with one.
+pub fn edid_preferred(edid: &[u8]) -> Option<(Pixels, Option<RefreshRate>)> {
+    const HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
+    let base = edid.get(..128)?;
+    if base[..8] != HEADER || base.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) != 0 {
+        return None;
+    }
+    let d = &base[54..72];
+    let clock_10khz = u32::from(u16::from_le_bytes([d[0], d[1]]));
+    if clock_10khz == 0 {
+        // A display descriptor (name, range limits), not a timing.
+        return None;
+    }
+    let width = u32::from(d[2]) | (u32::from(d[4] >> 4) << 8);
+    let h_blank = u32::from(d[3]) | (u32::from(d[4] & 0x0f) << 8);
+    let lines = u32::from(d[5]) | (u32::from(d[7] >> 4) << 8);
+    let v_blank = u32::from(d[6]) | (u32::from(d[7] & 0x0f) << 8);
+    let interlaced = d[17] & 0x80 != 0;
+    if width == 0 || lines == 0 {
+        return None;
+    }
+    // Interlaced timings describe one field: the frame has twice the lines,
+    // and the rate below is the field rate, as for 1080i59.94.
+    let height = if interlaced { lines * 2 } else { lines };
+    let total = (width + h_blank).checked_mul(lines + v_blank)?;
+    Some((
+        Pixels(width, height),
+        reduced_rate(clock_10khz.checked_mul(10_000)?, total),
+    ))
+}
+
+/// Registry key (under `HKEY_LOCAL_MACHINE`) holding the `EDID` value of the
+/// monitor with this `DISPLAYCONFIG_TARGET_DEVICE_NAME.monitorDevicePath`, e.g.
+/// `\\?\DISPLAY#DEL40F7#5&2bb8&0&UID4355#{e6f07b5f-…}` →
+/// `SYSTEM\CurrentControlSet\Enum\DISPLAY\DEL40F7\5&2bb8&0&UID4355\Device Parameters`.
+pub fn edid_registry_key(device_path: &str) -> Option<String> {
+    let path = device_path.strip_prefix(r"\\?\")?;
+    let mut parts = path.split('#');
+    let (class, model, instance) = (parts.next()?, parts.next()?, parts.next()?);
+    let safe = |part: &str| {
+        !part.is_empty() && !part.contains(['\\', '/']) && part != ".." && part.len() <= 200
+    };
+    if !class.eq_ignore_ascii_case("DISPLAY") || !safe(model) || !safe(instance) {
+        return None;
+    }
+    Some(format!(
+        r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{model}\{instance}\Device Parameters"
+    ))
 }
 
 /// Primary first, then left to right and top to bottom like the OS arrangement.
@@ -498,6 +556,239 @@ pub fn sort_displays(displays: &mut [Display]) {
         let (x, y) = d.position.unwrap_or((i32::MAX, i32::MAX));
         (d.primary != Some(true), x, y)
     });
+}
+
+// ---------------------------------------------------------------- macOS displays
+
+/// Values copied from CoreGraphics for one active display.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RawMacDisplay {
+    pub id: u32,
+    /// Display this one mirrors (`CGDisplayMirrorsDisplay`), 0 for none.
+    pub mirrors: u32,
+    pub main: bool,
+    pub builtin: bool,
+    /// Top-left corner in points (`CGDisplayBounds`).
+    pub origin: (f64, f64),
+    /// Current mode: size in points and framebuffer pixels, refresh in Hz
+    /// (0 when the panel does not report one).
+    pub points: (usize, usize),
+    pub pixels: (usize, usize),
+    pub refresh_hz: f64,
+    /// `CGDisplayRotation`, degrees clockwise.
+    pub rotation: f64,
+    /// Pixel size of the mode flagged native (`kDisplayModeNativeFlag`).
+    pub native: Option<(usize, usize)>,
+}
+
+/// Translate one macOS display. macOS does not report the signal sent to the
+/// screen, so `signal` stays unknown; the desktop is the framebuffer in pixels
+/// and the native mode is the screen's preference.
+pub fn display_from_mac(index: usize, raw: &RawMacDisplay) -> Display {
+    let pixels = |(w, h): (usize, usize)| {
+        let (w, h) = (u32::try_from(w).ok()?, u32::try_from(h).ok()?);
+        (w > 0 && h > 0).then_some(Pixels(w, h))
+    };
+    let desktop = pixels(raw.pixels);
+    let scale = (raw.points.0 > 0 && raw.pixels.0 > 0)
+        .then(|| u32::try_from(raw.pixels.0 * 100 / raw.points.0).ok())
+        .flatten();
+    let refresh_rate = (raw.refresh_hz.is_finite() && raw.refresh_hz > 0.0)
+        .then(|| reduced_rate((raw.refresh_hz * 1000.0).round() as u32, 1000))
+        .flatten();
+    let rotation = match raw.rotation.round() as i64 {
+        0 => Some(Rotation::None),
+        90 => Some(Rotation::Cw90),
+        180 => Some(Rotation::Cw180),
+        270 => Some(Rotation::Cw270),
+        _ => None,
+    };
+    let source = if raw.mirrors != 0 {
+        raw.mirrors
+    } else {
+        raw.id
+    };
+    Display {
+        name: if raw.builtin {
+            "Built-in display".into()
+        } else {
+            format!("Display {}", index + 1)
+        },
+        kind: Some(if raw.builtin {
+            DisplayKind::Internal
+        } else {
+            DisplayKind::External
+        }),
+        primary: Some(raw.main),
+        source: Some(format!("display {source}")),
+        desktop,
+        position: Some((raw.origin.0.round() as i32, raw.origin.1.round() as i32)),
+        refresh_rate,
+        scan_format: None,
+        rotation,
+        os_scale_percent: scale,
+        preferred: raw.native.and_then(pixels),
+        ..Display::default()
+    }
+}
+
+// ---------------------------------------------------------------- computer
+
+/// `Windows 11 Pro 24H2 (build 26100.2605)` from the registry's
+/// `CurrentVersion` values. Windows 11 still calls itself "Windows 10" in
+/// `ProductName`; builds from 22000 are Windows 11.
+pub fn windows_version_label(
+    product: Option<&str>,
+    display_version: Option<&str>,
+    build: Option<&str>,
+    ubr: Option<u32>,
+) -> Option<String> {
+    let product = product.map(str::trim).filter(|p| !p.is_empty())?;
+    let build_number = build.and_then(|b| b.trim().parse::<u32>().ok());
+    let mut label = if build_number.is_some_and(|b| b >= 22_000) {
+        product.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        product.to_string()
+    };
+    if let Some(version) = display_version.map(str::trim).filter(|v| !v.is_empty()) {
+        label.push(' ');
+        label.push_str(version);
+    }
+    if let Some(build) = build_number {
+        match ubr {
+            Some(ubr) => label.push_str(&format!(" (build {build}.{ubr})")),
+            None => label.push_str(&format!(" (build {build})")),
+        }
+    }
+    Some(label)
+}
+
+/// Power from `SYSTEM_POWER_STATUS`: `ACLineStatus` (0 off, 1 on, 255
+/// unknown), `BatteryFlag` (128 no battery, 255 unknown) and
+/// `BatteryLifePercent` (0–100, 255 unknown).
+pub fn windows_power(
+    ac_line: u8,
+    battery_flag: u8,
+    percent: u8,
+) -> (Option<PowerSource>, Option<u8>) {
+    let source = match ac_line {
+        0 => Some(PowerSource::Battery),
+        1 => Some(PowerSource::Ac),
+        _ => None,
+    };
+    let has_battery = battery_flag != 128 && battery_flag != 255;
+    (source, (has_battery && percent <= 100).then_some(percent))
+}
+
+/// `PRETTY_NAME` from `/etc/os-release`, else `NAME` and `VERSION`.
+pub fn parse_os_release(text: &str) -> Option<String> {
+    let value = |key: &str| {
+        text.lines().find_map(|line| {
+            let rest = line.strip_prefix(key)?.strip_prefix('=')?;
+            let rest = rest.trim().trim_matches('"').trim_matches('\'').trim();
+            (!rest.is_empty()).then(|| rest.to_string())
+        })
+    };
+    value("PRETTY_NAME").or_else(|| {
+        let name = value("NAME")?;
+        Some(match value("VERSION") {
+            Some(version) => format!("{name} {version}"),
+            None => name,
+        })
+    })
+}
+
+/// Whole seconds from `/proc/uptime` (`12345.67 54321.00`).
+pub fn parse_proc_uptime(text: &str) -> Option<u64> {
+    let seconds: f64 = text.split_whitespace().next()?.parse().ok()?;
+    (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u64)
+}
+
+/// One `/sys/class/power_supply/*` entry.
+#[derive(Clone, Debug, Default)]
+pub struct RawSupply {
+    /// `type`: `Mains`, `Battery`, `USB`…
+    pub kind: String,
+    /// `online` (mains and USB).
+    pub online: Option<bool>,
+    /// `status` (batteries): `Charging`, `Discharging`, `Full`…
+    pub status: Option<String>,
+    /// `capacity` in percent (batteries).
+    pub capacity: Option<u8>,
+    /// `scope`: `Device` for a mouse or headset battery, not the computer's.
+    pub scope: Option<String>,
+}
+
+/// Power source and battery charge from the computer's own power supplies.
+pub fn linux_power(supplies: &[RawSupply]) -> (Option<PowerSource>, Option<u8>) {
+    let own = |s: &&RawSupply| s.scope.as_deref() != Some("Device");
+    let battery = supplies
+        .iter()
+        .filter(own)
+        .find(|s| s.kind.eq_ignore_ascii_case("Battery"));
+    let mains_online = supplies
+        .iter()
+        .filter(own)
+        .filter(|s| !s.kind.eq_ignore_ascii_case("Battery"))
+        .filter_map(|s| s.online)
+        .reduce(|a, b| a || b);
+    let source = match (mains_online, battery) {
+        (Some(true), _) => Some(PowerSource::Ac),
+        (Some(false), Some(_)) => Some(PowerSource::Battery),
+        (None, Some(b)) if b.status.as_deref() == Some("Discharging") => Some(PowerSource::Battery),
+        (None, Some(b)) if matches!(b.status.as_deref(), Some("Charging" | "Full")) => {
+            Some(PowerSource::Ac)
+        }
+        _ => None,
+    };
+    (
+        source,
+        battery.and_then(|b| b.capacity).filter(|p| *p <= 100),
+    )
+}
+
+/// The description of the default sink in `pactl list sinks` output (run
+/// with `LC_ALL=C`), given `pactl get-default-sink`.
+pub fn parse_pactl_sinks(default: &str, list: &str) -> Option<String> {
+    let default = default.trim();
+    if default.is_empty() {
+        return None;
+    }
+    let mut current = None::<&str>;
+    for line in list.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("Name:") {
+            current = Some(name.trim());
+        } else if let Some(description) = line.strip_prefix("Description:")
+            && current == Some(default)
+        {
+            let description = description.trim();
+            return (!description.is_empty()).then(|| description.to_string());
+        }
+    }
+    None
+}
+
+/// `pmset -g batt` (macOS): `Now drawing from 'AC Power'` or
+/// `'Battery Power'`, and a battery line with `NN%`.
+pub fn parse_pmset_batt(text: &str) -> (Option<PowerSource>, Option<u8>) {
+    let source = if text.contains("'AC Power'") {
+        Some(PowerSource::Ac)
+    } else if text.contains("'Battery Power'") {
+        Some(PowerSource::Battery)
+    } else {
+        None
+    };
+    let percent = text
+        .lines()
+        .filter(|line| line.contains("InternalBattery"))
+        .find_map(|line| {
+            let end = line.find('%')?;
+            let start = line[..end].rfind(|c: char| !c.is_ascii_digit())? + 1;
+            line[start..end].parse::<u8>().ok()
+        })
+        .filter(|p| *p <= 100);
+    (source, percent)
 }
 
 #[cfg(test)]
@@ -791,6 +1082,222 @@ mod tests {
     /// Recorded from a Windows 11 PC: 1080p desktop scaled to a 4K projector over
     /// HDMI, a primary DisplayPort monitor rotated to portrait, a duplicate of the
     /// primary on an unnamed SDI converter, and a laptop panel.
+    /// A minimal EDID base block whose preferred timing is CEA 1080p60
+    /// (148.5 MHz, 2200 × 1125 total).
+    fn edid_1080p() -> Vec<u8> {
+        let mut edid = vec![0u8; 128];
+        edid[..8].copy_from_slice(&[0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]);
+        edid[18] = 1;
+        edid[19] = 4;
+        let dtd = [
+            0x02, 0x3a, // 14 850 × 10 kHz
+            0x80, 0x18, 0x71, // 1920 active, 280 blanking
+            0x38, 0x2d, 0x40, // 1080 lines, 45 blanking
+            0x58, 0x2c, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1e,
+        ];
+        edid[54..72].copy_from_slice(&dtd);
+        let sum = edid[..127].iter().fold(0u8, |s, b| s.wrapping_add(*b));
+        edid[127] = 0u8.wrapping_sub(sum);
+        edid
+    }
+
+    #[test]
+    fn mac_displays_keep_signal_unknown() {
+        let laptop = display_from_mac(
+            0,
+            &RawMacDisplay {
+                id: 1,
+                main: true,
+                builtin: true,
+                points: (1512, 982),
+                pixels: (3024, 1964),
+                refresh_hz: 120.0,
+                native: Some((3024, 1964)),
+                ..RawMacDisplay::default()
+            },
+        );
+        assert_eq!(laptop.name, "Built-in display");
+        assert_eq!(laptop.kind, Some(DisplayKind::Internal));
+        assert_eq!(laptop.desktop, Some(Pixels(3024, 1964)));
+        assert_eq!(laptop.signal, None);
+        assert_eq!(laptop.os_scale_percent, Some(200));
+        assert_eq!(
+            laptop.refresh_rate.map(|r| r.label()).as_deref(),
+            Some("120 Hz")
+        );
+        assert_eq!(laptop.preferred, Some(Pixels(3024, 1964)));
+        let mirror = display_from_mac(
+            1,
+            &RawMacDisplay {
+                id: 5,
+                mirrors: 1,
+                origin: (-1920.0, 0.0),
+                points: (1920, 1080),
+                pixels: (1920, 1080),
+                refresh_hz: 59.94,
+                rotation: 90.0,
+                ..RawMacDisplay::default()
+            },
+        );
+        assert_eq!(mirror.name, "Display 2");
+        assert_eq!(mirror.source, laptop.source, "a mirror shares its source");
+        assert_eq!(mirror.position, Some((-1920, 0)));
+        assert_eq!(mirror.rotation, Some(Rotation::Cw90));
+        assert_eq!(
+            mirror.refresh_rate.map(|r| r.label()).as_deref(),
+            Some("59.94 Hz")
+        );
+        assert_eq!(display_from_mac(2, &RawMacDisplay::default()).desktop, None);
+    }
+
+    #[test]
+    fn computer_facts_translate() {
+        assert_eq!(
+            windows_version_label(
+                Some("Windows 10 Pro"),
+                Some("24H2"),
+                Some("26100"),
+                Some(2605)
+            )
+            .as_deref(),
+            Some("Windows 11 Pro 24H2 (build 26100.2605)")
+        );
+        assert_eq!(
+            windows_version_label(
+                Some("Windows 10 Enterprise LTSC 2021"),
+                Some("21H2"),
+                Some("19044"),
+                None
+            )
+            .as_deref(),
+            Some("Windows 10 Enterprise LTSC 2021 21H2 (build 19044)")
+        );
+        assert_eq!(windows_version_label(None, Some("24H2"), None, None), None);
+
+        assert_eq!(windows_power(1, 128, 255), (Some(PowerSource::Ac), None));
+        assert_eq!(
+            windows_power(0, 0, 64),
+            (Some(PowerSource::Battery), Some(64))
+        );
+        assert_eq!(windows_power(255, 255, 255), (None, None));
+
+        let release = "NAME=\"Ubuntu\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n";
+        assert_eq!(
+            parse_os_release(release).as_deref(),
+            Some("Ubuntu 24.04.1 LTS")
+        );
+        assert_eq!(
+            parse_os_release("NAME=Arch\nVERSION=rolling\n").as_deref(),
+            Some("Arch rolling")
+        );
+        assert_eq!(parse_os_release(""), None);
+        assert_eq!(parse_proc_uptime("12345.67 54321.00\n"), Some(12345));
+        assert_eq!(parse_proc_uptime("x"), None);
+
+        let supply =
+            |kind: &str, online, status: Option<&str>, capacity, scope: Option<&str>| RawSupply {
+                kind: kind.into(),
+                online,
+                status: status.map(Into::into),
+                capacity,
+                scope: scope.map(Into::into),
+            };
+        let laptop = [
+            supply("Mains", Some(false), None, None, None),
+            supply("Battery", None, Some("Discharging"), Some(64), None),
+            supply(
+                "Battery",
+                None,
+                Some("Discharging"),
+                Some(10),
+                Some("Device"),
+            ),
+        ];
+        assert_eq!(linux_power(&laptop), (Some(PowerSource::Battery), Some(64)));
+        let charging = [supply("Battery", None, Some("Charging"), Some(80), None)];
+        assert_eq!(linux_power(&charging), (Some(PowerSource::Ac), Some(80)));
+        assert_eq!(linux_power(&[]), (None, None));
+        let mouse_only = [supply(
+            "Battery",
+            None,
+            Some("Discharging"),
+            Some(5),
+            Some("Device"),
+        )];
+        assert_eq!(linux_power(&mouse_only), (None, None));
+
+        let sinks = "Sink #1\n\tName: alsa_output.usb\n\tDescription: USB Audio\nSink #2\n\tName: alsa_output.hdmi\n\tDescription: HDMI / DisplayPort\n";
+        assert_eq!(
+            parse_pactl_sinks("alsa_output.hdmi\n", sinks).as_deref(),
+            Some("HDMI / DisplayPort")
+        );
+        assert_eq!(parse_pactl_sinks("missing", sinks), None);
+        assert_eq!(parse_pactl_sinks("", sinks), None);
+
+        let pmset = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234)\t87%; discharging; 4:12 remaining present: true\n";
+        assert_eq!(
+            parse_pmset_batt(pmset),
+            (Some(PowerSource::Battery), Some(87))
+        );
+        assert_eq!(
+            parse_pmset_batt("Now drawing from 'AC Power'\n"),
+            (Some(PowerSource::Ac), None)
+        );
+    }
+
+    #[test]
+    fn edid_preferred_timing_is_read_and_checked() {
+        let edid = edid_1080p();
+        let (size, rate) = edid_preferred(&edid).unwrap();
+        assert_eq!(size, Pixels(1920, 1080));
+        assert_eq!(rate.unwrap().label(), "60 Hz");
+        // Interlaced: the descriptor gives one field.
+        let mut interlaced = edid.clone();
+        interlaced[59] = 0x1c; // 540 lines per field
+        interlaced[61] = 0x20;
+        interlaced[71] |= 0x80;
+        let sum = interlaced[..127]
+            .iter()
+            .fold(0u8, |s, b| s.wrapping_add(*b));
+        interlaced[127] = 0u8.wrapping_sub(sum);
+        assert_eq!(edid_preferred(&interlaced).unwrap().0, Pixels(1920, 1080));
+        // Bad checksum, wrong header, too short, or a non-timing descriptor.
+        let mut broken = edid.clone();
+        broken[100] ^= 1;
+        assert_eq!(edid_preferred(&broken), None);
+        assert_eq!(edid_preferred(&edid[..100]), None);
+        assert_eq!(edid_preferred(&[0u8; 128]), None);
+        let mut name_only = edid.clone();
+        name_only[54] = 0;
+        name_only[55] = 0;
+        let sum = name_only[..127].iter().fold(0u8, |s, b| s.wrapping_add(*b));
+        name_only[127] = 0u8.wrapping_sub(sum);
+        assert_eq!(edid_preferred(&name_only), None);
+    }
+
+    #[test]
+    fn edid_registry_keys_come_from_monitor_paths() {
+        assert_eq!(
+            edid_registry_key(
+                r"\\?\DISPLAY#DEL40F7#5&2bb8a5a0&0&UID4355#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+            )
+            .as_deref(),
+            Some(
+                r"SYSTEM\CurrentControlSet\Enum\DISPLAY\DEL40F7\5&2bb8a5a0&0&UID4355\Device Parameters"
+            )
+        );
+        for bad in [
+            "",
+            r"DISPLAY#DEL40F7#x#{g}",
+            r"\\?\USB#DEL40F7#x#{g}",
+            r"\\?\DISPLAY#..#x#{g}",
+            r"\\?\DISPLAY#A\B#x#{g}",
+            r"\\?\DISPLAY#DEL40F7",
+        ] {
+            assert_eq!(edid_registry_key(bad), None, "{bad}");
+        }
+    }
+
     fn recorded_paths() -> Vec<RawPath> {
         vec![
             RawPath {
@@ -818,6 +1325,7 @@ mod tests {
                 hdr: Some(false),
                 bits_per_channel: Some(8),
                 os_scale_percent: Some(100),
+                edid: edid_1080p(),
             },
             RawPath {
                 source_key: (1, 0, 0),
@@ -934,6 +1442,15 @@ mod tests {
         assert_eq!(projector.primary, Some(false));
         assert_eq!(projector.desktop, Some(Pixels(1920, 1080)));
         assert_eq!(projector.signal, Some(Pixels(3840, 2160)));
+        // The EDID preference is kept apart from the signal actually sent.
+        assert_eq!(projector.preferred, Some(Pixels(1920, 1080)));
+        assert_eq!(
+            projector
+                .preferred_refresh_rate
+                .map(|r| r.label())
+                .as_deref(),
+            Some("60 Hz")
+        );
         assert!(projector.differs());
         assert_eq!(projector.gpu_scaling.as_deref(), Some("Stretched"));
         assert_eq!(

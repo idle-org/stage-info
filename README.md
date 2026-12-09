@@ -173,7 +173,7 @@ automatically.
 | --- | :---: | :---: | :---: |
 | **Windows 10 / 11** | ✅ | ✅ | ✅ |
 | **Linux** (Wayland / X11) | ✅ | ✅ | ✅ |
-| **macOS** | ✅ | not yet | ✅ |
+| **macOS** | ✅ | ✅ (no signal details) | ✅ |
 
 ## Learn more
 

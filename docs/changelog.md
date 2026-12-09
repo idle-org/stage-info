@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Computer tab.** Operating system and version, uptime, power (mains or
+  battery, with the charge) and the default sound output, for a handover; also
+  in other machines' details window and as a `COMPUTER` block in the summary.
+  Windows reads the registry, `GetTickCount64`, `GetSystemPowerStatus` and Core
+  Audio; Linux `/etc/os-release`, `/proc/uptime`, `/sys/class/power_supply` and
+  `pactl` (when installed); macOS and the BSDs `sysctl` (and `pmset` on macOS).
+  Protocol 2 minor 3 adds the snapshot's `system`; preferences v4 accept
+  `start_tab` `computer`. Checked live on Linux and under Wine (registry, uptime
+  and power; Wine has no sound device).
+- **Screen's preferred mode (EDID).** Display details show **Screen prefers
+  (EDID)**, the screen's own preferred timing, kept apart from the signal sent;
+  also in the summary and shared as `preferred`/`preferred_refresh_rate`
+  (minor 3). Windows reads the monitor's EDID from the registry, Linux from the
+  X11 RandR `EDID` property or `/sys/class/drm`. Checked on two real screens
+  under X11.
+- **macOS displays.** CoreGraphics now fills the Displays tab on macOS: desktop
+  pixels, refresh rate, rotation, mirroring, OS scaling and the native mode. The
+  signal stays unavailable because macOS does not report it. Type-checked for
+  Apple Silicon; not yet run on a Mac.
 - **Manage show applications.** **Manage applications…** under the Overview's
   list chooses which applications are watched, which may be started and
   restarted (Windows; by default only PowerPoint Video Monitor), and where each

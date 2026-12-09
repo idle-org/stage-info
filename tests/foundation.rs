@@ -142,6 +142,7 @@ fn text_summary_lists_every_section_and_labels_demo() {
         applications: Err("not detected".into()),
         notes: vec!["a note".into()],
         launchable: vec![],
+        system: None,
     };
     let text = report::text(&failed, "", false);
     assert!(!text.contains("Role:"));
@@ -250,6 +251,13 @@ fn versioned_config_contract() {
     ] {
         assert!(Config::parse(invalid).is_err(), "{invalid}");
     }
+    assert_eq!(
+        Config::parse(r#"{"version":4,"start_tab":"computer"}"#)
+            .unwrap()
+            .start_tab,
+        Tab::Computer
+    );
+    assert!(Config::parse(r#"{"version":3,"start_tab":"computer"}"#).is_err());
     assert!(
         Config::parse(r#"{"version":5,"new_field":true}"#)
             .unwrap_err()

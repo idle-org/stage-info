@@ -9,7 +9,7 @@ are exercised by Rust tests.
 | Field | Type | Meaning/default |
 | --- | --- | --- |
 | `version` | Required integer | `4`; `1`, `2` and `3` are migrated (below); any other value is rejected before interpreting fields |
-| `start_tab` | Optional string enum | `overview` (default), `network`, `displays` or `machines` |
+| `start_tab` | Optional string enum | `overview` (default), `network`, `displays`, `machines` or `computer` (v4 only) |
 | `role` | Optional string | Machine role, e.g. `PowerPoint Main`; default empty (not set). At most 48 characters; control characters are removed and surrounding whitespace trimmed |
 | `sharing` | Optional boolean | Announce this computer and find other machines; default `true` |
 | `manual_peers` | Optional array of strings | Machines to check directly: `IP` or `IP:port` (IPv6 with port as `[addr]:port`; port 1–65535); at most 64; default empty |
@@ -86,7 +86,8 @@ version (`2`). The identity also carries `minor` (`3` today) and `capabilities`.
 Minor 1 added the `applications` section, the `app-launch` capability and the
 `app-launch`/`request-status` requests; minor 2 added adapters' `if_index`, the
 `ipv4-change` capability and the `ipv4-change`/`ipv4-confirm` requests; minor 3
-added the snapshot's `launchable` list.
+added the snapshot's `launchable` list and `system` object and displays'
+`preferred`/`preferred_refresh_rate`.
 
 - A different major is incompatible: the machine is named, with its protocol,
   in the "different Stage Info version" notice and is not interpreted further.
@@ -179,8 +180,8 @@ reads one newline-terminated reply (at most 512 KiB) before the server closes.
   `{"app":"stage-info","protocol":2,"type":"unsupported","request":"<type>"}`,
   never by dropping the connection silently.
 
-The snapshot holds `computer`, `networks`, `displays`, `applications`, `notes`
-and `launchable`. Each section
+The snapshot holds `computer`, `networks`, `displays`, `applications`, `notes`,
+`launchable` and `system`. Each section
 is `{"status":"ok","items":[…]}` or `{"status":"unavailable","reason":"…"}`; a
 missing section means the machine did not report it, and any other `status`
 reads as unavailable ("not understood"), leaving room for a third state.
@@ -192,7 +193,13 @@ carry `name`, `description`, `kind` (`ethernet`, `wi_fi`, `cellular`, `tunnel`,
 (the operating system's interface index, Windows only, else `null`); displays carry
 `desktop`/`signal` as `[width, height]` pixels, `position` as `[x, y]`, and
 `refresh_rate` as an exact `numerator`/`denominator` (non-zero) fraction in Hz,
-plus the other fields of the example. Unknown values are `null`.
+plus the other fields of the example. `preferred` (minor 3) is the screen's own
+preferred mode as `[width, height]` (EDID preferred timing; on macOS the native
+mode) with `preferred_refresh_rate` like `refresh_rate`: a preference, never the
+signal sent. `system` (minor 3, an object or `null`) carries `os_version`
+(text), `uptime_seconds` (integer), `power_source` (`ac`, `battery`; unknown
+values read as `null`), `battery_percent` (0–100, `null` without a battery) and
+`audio_output` (name of the default sound output); each is `null` when unknown. Unknown values are `null`.
 Applications (at most 64) carry `id` (catalog id, e.g. `powerpoint-video-monitor`),
 `name`, `category` (`presentation`, `playback`, `show_control`, `streaming`,
 `stage_tools`, `other`), `instances`, `health` (`answering`, `not_answering` or
@@ -314,10 +321,14 @@ Layout, in order, with two-space indentation per level:
 4. `DISPLAYS`, then one block per active output: `<name> [primary, <connector>]`;
    `Desktop  <w × h>`; `Signal   <w × h> @ <timing>`; and a `·`-separated line
    with any of: signal differs from desktop, GPU scaling, rotation, OS scale %,
-   HDR on/off, bit depth, and `duplicated with <names>`.
+   HDR on/off, bit depth, and `duplicated with <names>`; before it,
+   `Screen prefers <w × h> @ <rate> (EDID)` when the screen's preference is known.
 5. `APPLICATIONS`, then one line per running catalog application: name, `×N`
    for several instances, `(health detail)` and `— title` when known.
-6. `Note: <text>` for each platform note.
+6. `COMPUTER` when known: `System`, `Uptime` (`3 h 25 min`, `2 d 4 h`), `Power`
+   (`Mains power`, `On battery · battery 64%`) and `Sound`, each `unavailable`
+   when not read.
+7. `Note: <text>` for each platform note.
 
 A section that could not be read prints `Unavailable: <reason>` instead of
 entries; an empty section says so. Unknown values are written as `unavailable`

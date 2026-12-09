@@ -8,12 +8,16 @@ pub mod apps;
 pub mod classify;
 pub mod display_mode;
 pub mod net_change;
+pub mod system;
 
 #[cfg(unix)]
 mod unix_net;
 
 #[cfg(target_os = "linux")]
 mod linux;
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 #[cfg(windows)]
 mod windows;
@@ -28,6 +32,7 @@ pub fn collect() -> Snapshot {
 pub fn collect_with(specs: &[apps::AppSpec]) -> Snapshot {
     let mut snapshot = collect_system();
     snapshot.applications = apps::collect(specs);
+    snapshot.system = system::collect();
     snapshot
 }
 
@@ -49,13 +54,24 @@ fn collect_system() -> Snapshot {
         Snapshot {
             computer: unix_hostname(),
             networks,
+            #[cfg(target_os = "macos")]
+            displays: macos::active_displays(),
+            #[cfg(not(target_os = "macos"))]
             displays: Err(format!(
                 "Display signal collection is not implemented yet on {}.",
                 std::env::consts::OS
             )),
             applications: Ok(Vec::new()),
+            #[cfg(target_os = "macos")]
+            notes: vec![
+                "macOS does not report the signal sent to each screen: Desktop is the \
+                 framebuffer in pixels, and Screen prefers is its native mode."
+                    .into(),
+            ],
+            #[cfg(not(target_os = "macos"))]
             notes: Vec::new(),
             launchable: Vec::new(),
+            system: None,
         }
     }
     #[cfg(not(any(windows, unix)))]
@@ -71,6 +87,7 @@ fn collect_system() -> Snapshot {
             applications: Err(missing),
             notes: Vec::new(),
             launchable: Vec::new(),
+            system: None,
         }
     }
 }

@@ -429,6 +429,13 @@ pub struct Display {
     pub hdr: Option<bool>,
     #[serde(default, deserialize_with = "crate::tolerant::value")]
     pub bits_per_channel: Option<u32>,
+    /// The size the screen itself asks for (its EDID preferred timing). Only
+    /// a preference: never the signal actually sent.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub preferred: Option<Pixels>,
+    /// Refresh rate of the EDID preferred timing.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub preferred_refresh_rate: Option<RefreshRate>,
 }
 
 impl Display {
@@ -561,6 +568,73 @@ impl RunningApp {
     }
 }
 
+/// Where the computer's power comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerSource {
+    /// Mains power (also a laptop charging).
+    Ac,
+    Battery,
+}
+
+impl PowerSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ac => "Mains power",
+            Self::Battery => "On battery",
+        }
+    }
+}
+
+/// Facts for a handover: what the computer runs and its state. Every value is
+/// optional; unknown means unavailable here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SystemInfo {
+    /// Operating system and version, e.g. `Windows 11 Pro 24H2 (build 26100.2605)`.
+    #[serde(deserialize_with = "crate::tolerant::opt_text")]
+    pub os_version: Option<String>,
+    /// Seconds since the computer started.
+    #[serde(deserialize_with = "crate::tolerant::value")]
+    pub uptime_seconds: Option<u64>,
+    #[serde(deserialize_with = "crate::tolerant::value")]
+    pub power_source: Option<PowerSource>,
+    /// Battery charge, 0–100; `None` without a battery.
+    #[serde(deserialize_with = "crate::tolerant::value")]
+    pub battery_percent: Option<u8>,
+    /// Name of the default sound output, e.g. `Speakers (Realtek Audio)`.
+    #[serde(deserialize_with = "crate::tolerant::opt_text")]
+    pub audio_output: Option<String>,
+}
+
+impl SystemInfo {
+    /// The power state as one line, e.g. `On battery · 64%`.
+    pub fn power_label(&self) -> Option<String> {
+        let battery = self
+            .battery_percent
+            .filter(|p| *p <= 100)
+            .map(|p| format!("battery {p}%"));
+        match (self.power_source, battery) {
+            (Some(source), Some(battery)) => Some(format!("{} · {battery}", source.label())),
+            (Some(source), None) => Some(source.label().to_string()),
+            (None, Some(battery)) => Some(battery),
+            (None, None) => None,
+        }
+    }
+}
+
+/// Uptime as `3 d 4 h`, `5 h 12 min` or `7 min`.
+pub fn uptime_label(seconds: u64) -> String {
+    let (days, hours, minutes) = (seconds / 86_400, seconds / 3_600 % 24, seconds / 60 % 60);
+    if days > 0 {
+        format!("{days} d {hours} h")
+    } else if hours > 0 {
+        format!("{hours} h {minutes} min")
+    } else {
+        format!("{minutes} min")
+    }
+}
+
 /// An application another machine may ask this one to start or restart
 /// (still with consent there).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -603,6 +677,10 @@ pub struct Snapshot {
     /// sender allows remote launches. Missing before protocol 2 minor 3.
     #[serde(default, deserialize_with = "crate::tolerant::list")]
     pub launchable: Vec<LaunchableApp>,
+    /// OS version, uptime, power and sound output. Missing before protocol 2
+    /// minor 3, or when nothing could be read.
+    #[serde(default, deserialize_with = "crate::tolerant::value")]
+    pub system: Option<SystemInfo>,
 }
 
 impl Default for Snapshot {
@@ -614,6 +692,7 @@ impl Default for Snapshot {
             applications: Ok(Vec::new()),
             notes: Vec::new(),
             launchable: Vec::new(),
+            system: None,
         }
     }
 }
@@ -730,6 +809,8 @@ pub fn demo() -> Snapshot {
                 os_scale_percent: Some(100),
                 hdr: Some(false),
                 bits_per_channel: Some(8),
+                preferred: Some(Pixels(3840, 2160)),
+                preferred_refresh_rate: Some(RefreshRate::new(60, 1).expect("valid")),
             },
             Display {
                 name: "Display 2 — example confidence monitor".into(),
@@ -747,6 +828,8 @@ pub fn demo() -> Snapshot {
                 os_scale_percent: Some(125),
                 hdr: Some(false),
                 bits_per_channel: Some(8),
+                preferred: Some(Pixels(1920, 1080)),
+                preferred_refresh_rate: Some(RefreshRate::new(60, 1).expect("valid")),
             },
             Display {
                 name: "Display 3 — example duplicate of the confidence monitor".into(),
@@ -790,5 +873,12 @@ pub fn demo() -> Snapshot {
             id: "powerpoint-video-monitor".into(),
             name: "PowerPoint Video Monitor".into(),
         }],
+        system: Some(SystemInfo {
+            os_version: Some("Windows 11 Pro 24H2 (build 26100.2605)".into()),
+            uptime_seconds: Some(3 * 3_600 + 25 * 60),
+            power_source: Some(PowerSource::Ac),
+            battery_percent: None,
+            audio_output: Some("Speakers (example USB audio)".into()),
+        }),
     }
 }
