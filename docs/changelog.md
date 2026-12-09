@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.3 — 2026-12-09
+
 - **Let the driver scale to the screen's mode.** The reverse of Match signal to
   desktop, with **Full info** on an output already sending its desktop size:
   turns the driver's scaling back on (`DMDFO_STRETCH`), so the output sends the
