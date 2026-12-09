@@ -236,9 +236,9 @@ as Windows executables under Wine. An opt-in test (`cargo test -p stage-info --
 --ignored`) found a second instance by mDNS on Linux. Broadcast cannot be
 checked on one host (Linux does not loop a host's own broadcast back to a second
 socket); the beacon encoder, decoder and peer state are tested through a real
-socket instead. Still to test on real networks: two or more Windows machines,
-the firewall prompt, Bonjour/another mDNS responder holding 5353, VLANs and
-Wi-Fi client isolation.
+socket instead. On 2026-12-09 the owner confirmed that discovery works on real
+show machines. Not specifically checked yet: Bonjour or another mDNS responder
+holding 5353, VLANs and Wi-Fi client isolation.
 
 ## Windows overhaul validation
 
