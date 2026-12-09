@@ -51,7 +51,7 @@ pub fn collect() -> Snapshot {
     }
 }
 
-fn win32_message(code: u32) -> String {
+pub(super) fn win32_message(code: u32) -> String {
     let message = windows::core::Error::from_hresult(HRESULT::from_win32(code)).message();
     format!("{} (Windows error {code})", message.trim())
 }
@@ -231,10 +231,10 @@ fn active_displays() -> Result<Vec<Display>, String> {
     Ok(displays)
 }
 
-type Config = (Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>);
+pub(super) type Config = (Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>);
 
 /// Bounded retries: Microsoft documents that the sizes can change during hotplug.
-fn query_display_config() -> Result<Config, String> {
+pub(super) fn query_display_config() -> Result<Config, String> {
     for _ in 0..MAX_ATTEMPTS {
         let (mut path_count, mut mode_count) = (0u32, 0u32);
         // SAFETY: both out-pointers are valid.
@@ -379,7 +379,7 @@ fn utf16_field(units: &[u16]) -> Option<String> {
         .filter(|text| !text.trim().is_empty())
 }
 
-fn source_name(adapter: LUID, id: u32) -> Option<String> {
+pub(super) fn source_name(adapter: LUID, id: u32) -> Option<String> {
     device_info::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
         adapter,

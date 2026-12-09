@@ -216,7 +216,7 @@ impl App {
         self.live = Some(live);
     }
 
-    /// Put back any unconfirmed desktop size, stop sharing and say goodbye;
+    /// Put back any unconfirmed output signal, stop sharing and say goodbye;
     /// used when the window closes.
     pub fn shutdown(&mut self) {
         self.restore_unconfirmed();

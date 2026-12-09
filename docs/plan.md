@@ -48,19 +48,23 @@ exposes IP changes through [IP Helper](https://learn.microsoft.com/en-us/windows
 and display changes through [ChangeDisplaySettingsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changedisplaysettingsexa)
 or `SetDisplayConfig`, but applying them can disconnect the operator or blank a
 live output. Do not add general setters to the information tabs. Any change must
-test the mode with `CDS_TEST`, require an explicit apply action, show a
+validate the change first (`CDS_TEST`, `SDC_VALIDATE`), require an explicit apply action, show a
 confirmation countdown and automatically restore the previous configuration.
 Network changes need elevation handling, complete address/gateway/DNS semantics
 and a tested rollback path. The local Network tab stays read-only; the one
 network change is the remote IPv4 change below.
 
-The single exception (Windows, requested by operators) is **Match desktop to
-signal**: when an output's desktop and active signal differ, resize that desktop
-to the signal it already sends, so the driver stops scaling. It never changes the
-signal, refresh rate or other outputs; it is limited to local, non-duplicated,
-non-virtual outputs; it is tested with `CDS_TEST`, applied without saving, and
-saved only when the user keeps it within 15 s, otherwise (and on window close)
-restored. Other systems do not offer it.
+The single exception (Windows, requested by operators) is **Match signal to
+desktop**: when an output's desktop and active signal differ, make that output
+send the desktop's own size (identity scaling, a target mode Windows picks for
+it, the refresh rate kept when accepted), so the driver stops scaling. It never
+changes the desktop, its position or other outputs; it is limited to local,
+non-duplicated, non-virtual outputs; it is validated with `SDC_VALIDATE`,
+applied without saving, checked against the signal really sent (put back at once
+otherwise), and saved only when the user keeps it within 15 s, otherwise (and on
+window close) restored. Other systems do not offer it. Until 0.9.0 the button
+did the opposite (resized the desktop to the signal); the owner asked for this
+direction instead.
 
 ## Interface
 
@@ -201,14 +205,16 @@ untouched section (`tests/protocol.rs`); protocol 1 examples give the
 incompatibility notice; a loopback peer serving a future-minor payload is read
 with its dropped value noted.
 
-## Desktop matching validation
+## Signal matching validation
 
-Pure parts (target size in desktop orientation, eligibility, result-code
-messages) are tested on every host; the GUI flow is tested to end with a clear
-notice when Windows refuses, which the Windows test build exercised under Wine
-with a real `ChangeDisplaySettingsExW` call. Not yet tested on real Windows
-hardware: a 1080p desktop on a 4K signal, a rotated output, 59.94 Hz (refresh
-kept), the countdown restore, Keep surviving a reboot, and multi-GPU systems.
+Pure parts (target signal in signal orientation, mode re-indexing, eligibility,
+result-code messages) are tested on every host; the GUI flow is tested to end
+with a clear notice when Windows refuses. Windows clippy checks the
+`SetDisplayConfig` code. Not yet tested on real Windows hardware: a 1080p
+desktop on a 4K signal (does the driver pick a 1080p target mode with identity
+scaling?), a screen without that mode (refused or put back), a rotated output,
+59.94 Hz (refresh kept), the countdown restore, Keep surviving a reboot, and
+multi-GPU systems.
 
 ## Machine discovery validation
 

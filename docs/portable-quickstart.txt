@@ -23,9 +23,9 @@ sharing; everything else keeps working. Machines on another subnet can be
 added by IP address.
 
 Stage Info does not change network settings. On Windows, when a display's
-desktop and signal sizes differ, "Match desktop to signal" can resize that
-desktop to the signal already being sent; keep it within 15 seconds or the
-previous size comes back automatically.
+desktop and signal sizes differ, "Match signal to desktop" makes that output
+send the desktop's own size; keep it within 15 seconds or the previous signal
+comes back automatically.
 No installation, administrator access, Python, or external command is required.
 Optional stage-info.json preferences belong beside the executable; the role,
 sharing switch and added machines are saved there when changed.

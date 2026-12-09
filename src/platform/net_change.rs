@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Windows only, like Match desktop to signal.
+/// Windows only, like Match signal to desktop.
 pub const SUPPORTED: bool = cfg!(windows);
 /// Capability offered while the setting is on and Stage Info runs elevated.
 pub const CAPABILITY: &str = "ipv4-change";

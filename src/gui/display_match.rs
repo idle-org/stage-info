@@ -1,5 +1,5 @@
-//! "Match desktop to signal" (Windows): apply for the session, ask the user to
-//! keep it within a countdown, otherwise restore the previous size. Every
+//! "Match signal to desktop" (Windows): apply for the session, ask the user to
+//! keep it within a countdown, otherwise restore the previous signal. Every
 //! driver call runs off the UI thread; closing the window restores.
 use super::{ACCENT, App, GOOD, MUTED, WARNING, banner};
 use crate::{
@@ -12,10 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the user has to keep a new desktop size before it is put back.
+/// How long the user has to keep a new signal before it is put back.
 pub const CONFIRM_WITHIN: Duration = Duration::from_secs(15);
 
-/// A desktop the user asked to resize, from a display card.
+/// An output whose signal the user asked to match to its desktop.
 pub(super) struct MatchRequest {
     pub display: String,
     pub source: String,
@@ -34,7 +34,7 @@ pub(super) struct MatchOffer {
 enum Step {
     Applying(Receiver<Result<Applied, String>>),
     Confirm {
-        // Two Windows DEVMODEs: boxed to keep the enum small.
+        // Two Windows display layouts: boxed to keep the enum small.
         applied: Box<Applied>,
         deadline: Instant,
     },
@@ -170,22 +170,22 @@ impl App {
                     Ok(Ok(())) if kept => {
                         self.end_match(
                             true,
-                            format!("{display}: desktop is now {size}, matching its signal."),
+                            format!("{display}: the signal is now {size}, matching its desktop."),
                         );
                     }
                     Ok(Ok(())) => {
                         self.end_match(
                             true,
-                            format!("{display}: the previous desktop size was put back."),
+                            format!("{display}: the previous signal was put back."),
                         );
                     }
                     Ok(Err(error)) => {
                         let what = if kept {
-                            "could not be saved, so it was put back"
+                            "could not be saved, so the previous one was put back"
                         } else {
                             "could not be put back"
                         };
-                        self.end_match(false, format!("{display}: the new size {what}: {error}. Check Windows display settings."));
+                        self.end_match(false, format!("{display}: the new signal {what}: {error}. Check Windows display settings."));
                     }
                     Err(TryRecvError::Disconnected) => {
                         self.end_match(false, format!("{display}: check Windows display settings; the change did not report back."));
@@ -201,15 +201,15 @@ impl App {
         self.refresh();
     }
 
-    /// Countdown dialog while a new size waits for confirmation.
+    /// Countdown dialog while a new signal waits for confirmation.
     pub(super) fn match_dialog(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.display_match.job else {
             return;
         };
         let mut decision = None;
         let title = match &job.step {
-            Step::Confirm { .. } => "Keep this desktop size?",
-            _ => "Changing the desktop size…",
+            Step::Confirm { .. } => "Keep this signal?",
+            _ => "Changing the output signal…",
         };
         egui::Window::new(egui::RichText::new(title).strong())
             .id(egui::Id::new("display-match"))
@@ -220,11 +220,11 @@ impl App {
                 Step::Confirm { deadline, .. } => {
                     let left = deadline.saturating_duration_since(Instant::now()).as_secs() + 1;
                     ui.label(format!(
-                        "{}: the desktop is now {}, the same as its signal.",
+                        "{}: the output now sends {}, the same as its desktop.",
                         job.display, job.size
                     ));
                     ui.label(
-                        egui::RichText::new(format!("The previous size comes back in {left} s."))
+                        egui::RichText::new(format!("The previous signal comes back in {left} s."))
                             .strong()
                             .color(WARNING),
                     );
@@ -276,7 +276,7 @@ impl App {
         }
     }
 
-    /// Closing the window never leaves an unconfirmed size behind.
+    /// Closing the window never leaves an unconfirmed signal behind.
     pub(super) fn restore_unconfirmed(&mut self) {
         if let Some((_, _, applied)) = self.take_confirm() {
             let _ = display_mode::restore(&applied);
@@ -291,9 +291,9 @@ pub(super) fn match_button(
     display: &crate::model::Display,
     duplicated: bool,
 ) -> Option<MatchRequest> {
-    let size = display_mode::desktop_for_signal(display)?;
+    let size = display_mode::signal_for_desktop(display)?;
     let reason = display_mode::unavailable_reason(display, duplicated);
-    let label = format!("Match desktop to signal ({size})");
+    let label = format!("Match signal to desktop ({size})");
     let enabled = reason.is_none() && !offer.demo && !offer.busy;
     let hover = if offer.demo {
         "Not available with example data"
@@ -301,9 +301,10 @@ pub(super) fn match_button(
         "Another display change is in progress"
     } else {
         reason.unwrap_or(
-            "Sets this desktop to the size of the signal it already sends, so Windows stops \
-             scaling the picture. The signal itself does not change. The screen may go dark \
-             for a moment; the previous size comes back unless you keep it within 15 s.",
+            "Makes this output send its desktop's own size, so the graphics driver stops \
+             scaling the picture. The desktop does not change; the screen or switcher must \
+             accept that size. The screen may go dark for a moment; the previous signal \
+             comes back unless you keep it within 15 s.",
         )
     };
     let clicked = ui

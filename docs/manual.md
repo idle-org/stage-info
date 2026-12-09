@@ -60,15 +60,17 @@ card says so and names the scaling: the graphics driver is resizing the picture,
 which often explains a soft image at a projector or switcher. Matching outputs
 and duplicated (cloned) outputs are labelled.
 
-**Match desktop to signal (Windows).** Under a differing output, this button
-sets the desktop to the size of the signal already leaving the computer, so the
-picture is sent pixel for pixel. The signal itself does not change. The screen
-may go dark for a moment, then a dialog asks **Keep this desktop size?** Click
-**Keep** within 15 seconds, or the previous size comes back by itself (also if
-the dialog is off screen or Stage Info closes). The button is unavailable for
-duplicated outputs, virtual or remote outputs, and with example data; change
-those in Windows display settings. Text and icons look smaller afterwards when
-the desktop grows: adjust Windows scaling if needed.
+**Match signal to desktop (Windows).** Under a differing output, this button
+makes the output send the desktop's own size (for example a 1080p signal for a
+1080p desktop instead of a 4K signal scaled from it), so the picture is sent
+pixel for pixel. The desktop, its layout and its text size do not change; the
+screen, projector or switcher must accept that size. The screen may go dark for
+a moment, then a dialog asks **Keep this signal?** Click **Keep** within 15
+seconds, or the previous signal comes back by itself (also if the dialog is off
+screen or Stage Info closes). If the graphics driver sends something else than
+the desktop size, Stage Info puts the previous signal back at once and says what
+was sent. The button is unavailable for duplicated outputs, virtual or remote
+outputs, and with example data; change those in Windows display settings.
 
 ## 5. Other show computers — Machines
 

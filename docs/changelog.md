@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Match signal to desktop replaces Match desktop to signal (Windows).** The
+  button under a scaled output now makes the output send the desktop's own size
+  (identity scaling, with a target mode Windows picks, through
+  `SetDisplayConfig`), instead of resizing the desktop. It is validated first,
+  applied for the session, checked against the signal really sent (put back at
+  once if the driver sends something else), and kept only when confirmed within
+  15 s. Pure parts tested on every host and Windows clippy passes; not yet tested
+  on Windows hardware.
 - **PowerPoint Video Monitor is found in more places.** Besides the folder next
   to Stage Info and the program folders, **Start PowerPoint Video Monitor**
   follows Config Central's install receipt

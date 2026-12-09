@@ -33,7 +33,7 @@ plausible that it will work.
 
 ## Hard constraints discovered so far
 
-1. **Windows only**, like Match desktop to signal. Other systems do not offer
+1. **Windows only**, like Match signal to desktop. Other systems do not offer
    or accept it (`SUPPORTED = cfg!(windows)`); the target advertises support.
 2. **Administrator rights.** Changing addresses, gateway and DNS needs an
    elevated process. Stage Info runs unelevated. Options to evaluate and

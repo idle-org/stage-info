@@ -117,7 +117,8 @@ what the cable actually *sends* (output signal), so you immediately see when a
 (HDMI, DisplayPort…), mirrored outputs, and the exact refresh rate (59.94 vs
 60 Hz, interlaced or progressive).
 
-On Windows, **Match desktop to signal** fixes a mismatch in one click. If you do
+On Windows, **Match signal to desktop** fixes a mismatch in one click: the
+output sends the desktop's own size, so nothing is scaled. If you do
 not confirm within 15 seconds, the previous setting comes back by itself.
 
 ### 🔎 Find all the other show computers

@@ -77,10 +77,11 @@ compact tiles.
 
 Each tab keeps its own scroll position. Stage Info reads; it does not set IP
 addresses or output modes, which can disconnect a control machine or blank a live
-output. The one exception, on Windows only, is **Match desktop to signal** on a
-display whose desktop and signal differ: it resizes that desktop to the signal
-already being sent (`ChangeDisplaySettingsEx`, checked with `CDS_TEST` first,
-applied for the session, then kept or restored after a 15-second confirmation).
+output. The one exception, on Windows only, is **Match signal to desktop** on a
+display whose desktop and signal differ: it makes that output send the desktop's
+own size (`SetDisplayConfig` with identity scaling, checked with `SDC_VALIDATE`
+first, applied for the session, verified against what the driver really sends,
+then kept or restored after a 15-second confirmation).
 It is offered for this computer only, never for duplicated, virtual or remote
 outputs, other machines, or example data; other systems do not show it. See the
 [manual](manual.md#4-display-outputs--displays) and [plan](plan.md).
