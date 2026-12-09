@@ -15,8 +15,10 @@ No terminal, no `ipconfig`, no admin rights.
   <img src="https://assets.dandaedre.com/coverage/idle-org/stage-info/main/coverage.svg" alt="Line coverage">
 </p>
 
-[**Download**](https://github.com/idle-org/stage-info/releases/latest) ·
-[Website](https://idle-org.github.io/stage-info/) ·
+<a href="https://github.com/idle-org/stage-info/releases/latest"><img src="https://img.shields.io/badge/Download-latest-4db3ff?style=for-the-badge" alt="Download the latest release"></a>
+<a href="https://idle-org.github.io/stage-info/"><img src="https://img.shields.io/badge/Website-idle--org.github.io-1d4f78?style=for-the-badge" alt="Visit the Stage Info website"></a>
+
+🌐 **[idle-org.github.io/stage-info](https://idle-org.github.io/stage-info/)**: the friendly tour, with screenshots and step-by-step install ·
 [Manual](docs/manual.md) ·
 [Changelog](docs/changelog.md)
 
@@ -172,6 +174,7 @@ automatically.
 
 ## Learn more
 
+- 🌐 [Website](https://idle-org.github.io/stage-info/): features, install steps per system and FAQ
 - 📖 [Manual](docs/manual.md): a screenshot tour of every tab
 - 🧭 [Overview and platform details](docs/README.md)
 - 🧩 [Config, discovery protocol and text summary](docs/interfaces/stage-info.md) ·
