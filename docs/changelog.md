@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.4 — 2026-12-09
+
 - **Accept launch requests without asking.** Under **Let other machines ask to
   start or restart these applications here**, **Accept their requests without
   asking** covers every application allowed to start; the new **Auto-accept**
