@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.6 — 2026-12-09
+
 - **Machine details: tidier window, same Full info button as the header.** The
   details open on a card with the role, status, computer, addresses and the
   **Copy summary** and **Full info / Less info** buttons; networks, displays,
