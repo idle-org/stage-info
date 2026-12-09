@@ -85,7 +85,7 @@ screen, projector or switcher must accept that size. The screen may go dark for
 a moment, then a dialog asks **Keep this signal?** Click **Keep** within 15
 seconds, or the previous signal comes back by itself (also if the dialog is off
 screen or Stage Info closes). Stage Info first turns the graphics driver's
-scaling off for that output (as the Windows and driver control panels do), and
+scaling off for that output (waiting up to 5 seconds for the driver to switch) (as the Windows and driver control panels do), and
 if the signal still differs, asks Windows for an unscaled layout. If the driver
 still sends something else than the desktop size, Stage Info puts the previous
 signal back at once and says what each way gave. If a driver control panel

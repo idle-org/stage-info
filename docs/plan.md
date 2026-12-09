@@ -66,7 +66,12 @@ in order, each checked against the signal really sent: the output's own mode
 set again with driver scaling off (`ChangeDisplaySettingsEx`, `DMDFO_DEFAULT`,
 tested with `CDS_TEST`), then identity scaling with a target mode Windows picks
 (the refresh rate kept when accepted). The first was added in 0.10.1 because
-the second alone did not change the signal on the owner's hardware. It never
+the second alone did not change the signal on the owner's hardware; in 0.10.2
+it changed the signal there (confirmed by the owner). Keep and restore use the
+way that made the change: for the first, the output's mode is saved with
+`CDS_UPDATEREGISTRY` or put back from the mode read before (then Windows' saved
+mode), because re-applying the layout does not undo `DMDFO_DEFAULT`. The check
+waits up to 5 s for the driver to report the new signal. It never
 changes the desktop, its position or other outputs; it is limited to local,
 non-duplicated, non-virtual outputs; it is validated (`CDS_TEST`, `SDC_VALIDATE`),
 applied without saving, checked against the signal really sent (put back at once

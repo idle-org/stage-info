@@ -111,7 +111,15 @@ pub struct Applied {
     previous: super::windows::Config,
     #[cfg(windows)]
     applied: super::windows::Config,
+    /// The output's mode before and after, when the change was made by
+    /// turning driver scaling off: kept and restored the same way.
+    #[cfg(windows)]
+    modes: Option<native::Modes>,
 }
+
+/// How long the driver may take to switch before the signal is judged
+/// unchanged: some switch (and report it) a second or two after the call.
+pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(windows)]
 mod native {
@@ -130,18 +138,46 @@ mod native {
         SET_DISPLAY_CONFIG_FLAGS, SetDisplayConfig,
     };
     use windows::Win32::Graphics::Gdi::{
-        CDS_RESET, CDS_TEST, CDS_TYPE, ChangeDisplaySettingsExW, DEVMODEW, DM_DISPLAYFIXEDOUTPUT,
-        DMDFO_DEFAULT, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+        CDS_RESET, CDS_TEST, CDS_TYPE, CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW, DEVMODEW,
+        DM_DISPLAYFIXEDOUTPUT, DMDFO_DEFAULT, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
     };
     use windows::core::PCWSTR;
 
     /// Way 1: set the output's current mode again, asking the driver not to
     /// scale (`DMDFO_DEFAULT`), so it sends the desktop size itself.
-    fn unscaled_mode(source: &str) -> Result<(), String> {
-        let name: Vec<u16> = gdi_device_name(source)
+    /// An output's mode before and after "driver scaling off".
+    #[derive(Clone, Copy)]
+    pub struct Modes {
+        before: DEVMODEW,
+        after: DEVMODEW,
+    }
+
+    fn device_name(source: &str) -> Vec<u16> {
+        gdi_device_name(source)
             .encode_utf16()
             .chain(Some(0))
-            .collect();
+            .collect()
+    }
+
+    /// Set `mode` (or, with `None`, the mode Windows has saved) on `source`.
+    fn change_mode(source: &str, mode: Option<&DEVMODEW>, flags: CDS_TYPE) -> Result<(), String> {
+        let name = device_name(source);
+        // SAFETY: `name` is NUL-terminated and outlives the call; `mode`, when
+        // given, is a DEVMODEW read from Windows; no window or parameter.
+        let code = unsafe {
+            ChangeDisplaySettingsExW(
+                PCWSTR(name.as_ptr()),
+                mode.map(std::ptr::from_ref),
+                None,
+                flags,
+                None,
+            )
+        };
+        change_settings_result(code.0)
+    }
+
+    fn unscaled_mode(source: &str) -> Result<Modes, String> {
+        let name = device_name(source);
         let device = PCWSTR(name.as_ptr());
         let mut mode = DEVMODEW {
             dmSize: u16::try_from(std::mem::size_of::<DEVMODEW>()).unwrap_or(u16::MAX),
@@ -152,17 +188,19 @@ mod native {
         if !unsafe { EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool() {
             return Err(format!("Windows did not report the mode of {source}"));
         }
+        let before = mode;
         // Only the scaling choice changes: size, rate, position stay.
         mode.dmFields |= DM_DISPLAYFIXEDOUTPUT;
         // Display devices use the display (second) variant of the union.
         mode.Anonymous1.Anonymous2.dmDisplayFixedOutput = DMDFO_DEFAULT;
+        // Without CDS_UPDATEREGISTRY the change lasts for this session only.
         for flags in [CDS_TEST, CDS_TYPE(0) | CDS_RESET] {
-            // SAFETY: as above; no window or extra parameter is passed. Without
-            // CDS_UPDATEREGISTRY the change lasts for this session only.
-            let code = unsafe { ChangeDisplaySettingsExW(device, Some(&mode), None, flags, None) };
-            change_settings_result(code.0)?;
+            change_mode(source, Some(&mode), flags)?;
         }
-        Ok(())
+        Ok(Modes {
+            before,
+            after: mode,
+        })
     }
 
     fn set(config: &Config, flags: SET_DISPLAY_CONFIG_FLAGS) -> Result<(), String> {
@@ -257,15 +295,36 @@ mod native {
 
     /// The configuration now in effect, if `source` sends `size`; otherwise
     /// what it sends.
+    /// Waits up to [`super::SETTLE`] for the driver to finish switching.
     fn sends(source: &str, size: Pixels) -> Result<Config, Option<Pixels>> {
-        let now = query_display_config().map_err(|_| None)?;
-        let sent = path_of(&now, source)
-            .ok()
-            .and_then(|index| signal_of(&now, index));
-        if sent == Some(size) {
-            Ok(now)
-        } else {
-            Err(sent)
+        let started = std::time::Instant::now();
+        loop {
+            let now = query_display_config().ok();
+            let sent = now.as_ref().and_then(|config| {
+                path_of(config, source)
+                    .ok()
+                    .and_then(|index| signal_of(config, index))
+            });
+            match now {
+                Some(now) if sent == Some(size) => return Ok(now),
+                _ if started.elapsed() >= super::SETTLE => return Err(sent),
+                _ => std::thread::sleep(std::time::Duration::from_millis(250)),
+            }
+        }
+    }
+
+    /// Put the previous mode and layout back. The mode first: re-applying
+    /// the layout alone does not undo "driver scaling off".
+    fn put_back(source: &str, previous: &Config, modes: Option<&Modes>) -> Result<(), String> {
+        let mode = modes.map(|modes| {
+            change_mode(source, Some(&modes.before), CDS_TYPE(0) | CDS_RESET)
+                // Nothing was saved, so Windows' saved mode is the previous one.
+                .or_else(|_| change_mode(source, None, CDS_TYPE(0)))
+        });
+        let layout = restore_config(previous);
+        match (mode, layout) {
+            (Some(Ok(())), _) | (None, Ok(())) => Ok(()),
+            (Some(Err(error)), _) | (None, Err(error)) => Err(error),
         }
     }
 
@@ -275,24 +334,25 @@ mod native {
         let mut outcomes = Vec::new();
         for way in ["driver scaling off", "identity path"] {
             let attempt = if way == "driver scaling off" {
-                unscaled_mode(source)
+                unscaled_mode(source).map(Some)
             } else {
-                identity_path(&previous, index)
+                identity_path(&previous, index).map(|()| None)
             };
             let outcome = match attempt {
                 Err(error) => error,
-                Ok(()) => match sends(source, size) {
+                Ok(modes) => match sends(source, size) {
                     Ok(applied) => {
                         return Ok(Applied {
                             source: source.to_string(),
                             size,
                             previous,
                             applied,
+                            modes,
                         });
                     }
                     Err(sent) => {
-                        // Put the previous layout back before the next way.
-                        let _ = restore_config(&previous);
+                        // Put the previous signal back before the next way.
+                        let _ = put_back(source, &previous, modes.as_ref());
                         let what = sent.map_or_else(|| "an unknown size".into(), |s| s.to_string());
                         format!("the graphics driver still sends {what}")
                     }
@@ -321,11 +381,15 @@ mod native {
     }
 
     pub fn keep(applied: &Applied) -> Result<(), String> {
-        set(&applied.applied, SDC_APPLY | SDC_SAVE_TO_DATABASE)
+        match &applied.modes {
+            // Saved the way it was made: the mode with driver scaling off.
+            Some(modes) => change_mode(&applied.source, Some(&modes.after), CDS_UPDATEREGISTRY),
+            None => set(&applied.applied, SDC_APPLY | SDC_SAVE_TO_DATABASE),
+        }
     }
 
     pub fn restore(applied: &Applied) -> Result<(), String> {
-        restore_config(&applied.previous)
+        put_back(&applied.source, &applied.previous, applied.modes.as_ref())
     }
 }
 

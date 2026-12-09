@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Match signal to desktop: no more false "Display not changed".** On real
+  hardware (0.10.2) turning driver scaling off worked, but the check read the
+  signal before the driver had switched, reported a failure, and the restore
+  that followed only re-applied the display layout, which does not undo that
+  setting, so the new signal stayed with an error message. The check now waits
+  up to 5 s for the driver; **Keep** saves the mode the way it was changed
+  (`CDS_UPDATEREGISTRY`), and **Put back**, the countdown and closing the window
+  restore the previous mode itself (falling back to Windows' saved mode) as
+  well as the layout. **Refresh now** also clears an old Match signal message.
+
 - **Fewer copy buttons.** Copy mask, Copy resolution, Copy timing and the
   Machines menu's "Copy role and computer name" are gone; those values stay
   selectable (select, then Ctrl+C). Copy IP, Copy summary and a machine's

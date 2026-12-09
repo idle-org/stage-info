@@ -276,6 +276,10 @@ impl App {
         }
     }
 
+    pub(super) fn dismiss_match_notice(&mut self) {
+        self.display_match.notice = None;
+    }
+
     /// Closing the window never leaves an unconfirmed signal behind.
     pub(super) fn restore_unconfirmed(&mut self) {
         if let Some((_, _, applied)) = self.take_confirm() {

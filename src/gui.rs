@@ -249,6 +249,13 @@ impl App {
 
     /// Demo data is immediate; live data is read on a worker thread. A newer
     /// request replaces an older one, whose late answer is then discarded.
+    /// "Refresh now": read again and drop an old Match signal message,
+    /// which would otherwise outlive the situation it describes.
+    fn refresh_now(&mut self) {
+        self.dismiss_match_notice();
+        self.refresh();
+    }
+
     fn refresh(&mut self) {
         if self.demo {
             self.pending = None;
@@ -341,7 +348,7 @@ impl App {
             if i.consume_key(egui::Modifiers::NONE, egui::Key::F5)
                 || i.consume_key(egui::Modifiers::COMMAND, egui::Key::R)
             {
-                self.refresh();
+                self.refresh_now();
             }
             if i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
@@ -662,7 +669,7 @@ impl App {
             .on_hover_text("Read everything again (F5 or Ctrl+R)")
             .clicked()
         {
-            self.refresh();
+            self.refresh_now();
         }
         let label = if self.full_info {
             "Less info"
@@ -1835,6 +1842,26 @@ mod tests {
         }
         let output = ctx.run(input([780.0, 640.0], vec![]), |ctx| app.show(ctx));
         assert!(!output.shapes.is_empty());
+        assert!(
+            texts(&output.shapes)
+                .iter()
+                .any(|t| t == "DISPLAY NOT CHANGED")
+        );
+        // Refresh now (F5) drops the old message.
+        let f5 = egui::Event::Key {
+            key: egui::Key::F5,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(input([780.0, 640.0], vec![f5]), |ctx| app.show(ctx));
+        let output = ctx.run(input([780.0, 640.0], vec![]), |ctx| app.show(ctx));
+        assert!(
+            !texts(&output.shapes)
+                .iter()
+                .any(|t| t == "DISPLAY NOT CHANGED")
+        );
         app.restore_unconfirmed();
         // Demo sessions never start a change.
         let mut demo = App::new(Ok(Config::default()), None, true);
