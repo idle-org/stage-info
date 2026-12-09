@@ -2,28 +2,8 @@
 
 ## Unreleased
 
-- **Gitea is now a mirror of GitHub.** `.github/workflows/mirror-gitea.yml`
-  force-pushes every GitHub branch and tag to Gitea (pruning Gitea-only refs)
-  after each push, every 8 hours and on demand, so Jenkins CI and badges keep
-  running from Gitea. Needs the `GITEA_MIRROR_TOKEN` repository secret. Tested
-  as a dry run against Gitea; the first real run happens after the push.
-- **GitHub first, automatic releases.** The repository now lives at
-  `https://github.com/idle-org/stage-info` (`Cargo.toml` `repository`, README
-  links and cargo-binstall now point there). Pushing a `vX.Y.Z` tag matching
-  `Cargo.toml` runs `.github/workflows/release.yml`: Windows and Linux via
-  `cross`, Apple Silicon and Intel macOS natively, the same archive names and
-  layouts as `rust_realease` (read from `rust-release.toml`), `SHA256SUMS`, and a
-  GitHub release whose message is the version's changelog section. See
-  `docs/development/releases.md`. Tested locally: archive layouts match a local
-  `rust_realease` build and macOS compiles (`cargo check`); the workflow itself
-  runs for the first time on the first tag. macOS binaries are unsigned.
-- **README for users.** The repository README now leads with a screenshot,
-  download and `cargo binstall` instructions, and a plain-language tour of the
-  features; developer commands moved to a collapsed section. No code change.
-- **Own repository.** Stage Info moved from `beffroi-tools` to
-  `idle-org/stage-info` with its history; no user-visible change (same binary,
-  preferences file, protocol, archives and version line). Gates rerun in the new
-  repository.
+## v0.9.0 — 2026-12-09
+
 - **Remote IP change (Windows).** From a machine card, **Change IP address…**
   asks another computer to change one adapter's IPv4 settings (address, prefix,
   gateway, DNS, or DHCP). Only when that computer runs Stage Info as
@@ -67,6 +47,28 @@
   peer; not yet checked between real machines.
   Release note: *Update every show computer together: older Stage Info copies
   are listed as a different version and their details are not shown.*
+- **Gitea is now a mirror of GitHub.** `.github/workflows/mirror-gitea.yml`
+  force-pushes every GitHub branch and tag to Gitea (pruning Gitea-only refs)
+  after each push, every 8 hours and on demand, so Jenkins CI and badges keep
+  running from Gitea. Needs the `GITEA_MIRROR_TOKEN` repository secret. Tested
+  as a dry run against Gitea; the first real run happens after the push.
+- **GitHub first, automatic releases.** The repository now lives at
+  `https://github.com/idle-org/stage-info` (`Cargo.toml` `repository`, README
+  links and cargo-binstall now point there). Pushing a `vX.Y.Z` tag matching
+  `Cargo.toml` runs `.github/workflows/release.yml`: Windows and Linux via
+  `cross`, Apple Silicon and Intel macOS natively, the same archive names and
+  layouts as `rust_realease` (read from `rust-release.toml`), `SHA256SUMS`, and a
+  GitHub release whose message is the version's changelog section. See
+  `docs/development/releases.md`. Tested locally: archive layouts match a local
+  `rust_realease` build and macOS compiles (`cargo check`); the workflow itself
+  runs for the first time on the first tag. macOS binaries are unsigned.
+- **README for users.** The repository README now leads with a screenshot,
+  download and `cargo binstall` instructions, and a plain-language tour of the
+  features; developer commands moved to a collapsed section. No code change.
+- **Own repository.** Stage Info moved from `beffroi-tools` to
+  `idle-org/stage-info` with its history; no user-visible change (same binary,
+  preferences file, protocol, archives and version line). Gates rerun in the new
+  repository.
 
 ## v0.8.9 — 2026-12-08
 
