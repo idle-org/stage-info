@@ -164,7 +164,7 @@ mkdir -p /tmp/stage-info-shots
 printf '{"version":3,"sharing":false}\n' > /tmp/stage-info-shots/config.json
 cargo run --locked -p stage-info -- --demo-data \
   --config /tmp/stage-info-shots/config.json --capture /tmp/stage-info-shots
-for f in /tmp/stage-info-shots/*.ppm; do magick "$f" "docs/stage-info/images/$(basename "${f%.ppm}").png"; done
+for f in /tmp/stage-info-shots/*.ppm; do magick "$f" "docs/images/$(basename "${f%.ppm}").png"; done
 ```
 
 The window opens, steps through each scene and closes. `--demo-data --print`

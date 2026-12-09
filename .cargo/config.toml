@@ -1,0 +1,3 @@
+[alias]
+# Production defaults include every GUI/PDF feature.
+coverage = "llvm-cov --locked --workspace --json --summary-only --output-path coverage/summary.json"

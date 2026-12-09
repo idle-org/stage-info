@@ -1,4 +1,4 @@
-# Overlay for stage-info: one self-contained binary and no FFprobe hook.
+# Release bundle for stage-info: one self-contained binary and no FFprobe hook.
 [[package.bundles]]
 name = "portable"
 targets = ["x86_64-pc-windows-gnu", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin"]
@@ -13,5 +13,5 @@ files = [
   { source = "scripts/create-desktop-launcher.py", destination = "scripts/create-desktop-launcher.py", workspace-relative = true },
   { source = "scripts/desktop_icons.py", destination = "scripts/desktop_icons.py", workspace-relative = true },
   { source = "LICENSE", destination = "LICENSES/MIT.txt", workspace-relative = true },
-  { source = "docs/stage-info/portable-quickstart.txt", destination = "README.txt", workspace-relative = true },
+  { source = "docs/portable-quickstart.txt", destination = "README.txt", workspace-relative = true },
 ]

@@ -26,7 +26,7 @@ pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HealthCheck {
     /// `GET http://127.0.0.1:<port>/status`, port 18080 or `PPT_VIDEO_PORT`
-    /// (see `docs/interfaces/powerpoint-video-status.md`).
+    /// (see beffroi-tools `docs/interfaces/powerpoint-video-status.md`).
     PptVideoStatus,
 }
 
@@ -51,7 +51,7 @@ pub const CATALOG_VERSION: u32 = 1;
 
 /// The catalog. Sources for executable names are cited per entry; entries
 /// whose names are only confirmed by third-party listings say so, and are
-/// part of the hardware checklist in `docs/stage-info/plan.md`.
+/// part of the hardware checklist in `docs/plan.md`.
 pub const CATALOG: &[CatalogEntry] = &[
     // This repository: crates/powerpoint-video-monitor ([[bin]] name).
     CatalogEntry {

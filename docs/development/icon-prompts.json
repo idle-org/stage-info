@@ -1,0 +1,6 @@
+{
+  "generator": "Built-in image_gen",
+  "prompts": {
+    "stage-info": "Use case: logo-brand. Asset type: professional desktop application icon for stage-info in a coordinated suite of document and audiovisual tools. Primary request: an original icon representing quick network and display information for event crews. Subject: a clean widescreen display outline with a compact three-node connected network glyph integrated below it, representing screen signal and IP connectivity. Style/medium: vector-friendly desktop application icon, flat minimal geometry with subtle depth and soft bevel. Composition/framing: one centered front-facing orthographic mark, square 1024x1024 canvas, strong silhouette, balanced generous margins; rounded-square deep graphite tile occupies 88% of canvas. Color palette: restrained luminous teal and cool silver pictogram on deep graphite. Constraints: crisp and legible at 32 pixels; genuinely transparent background outside the rounded tile; no words, no letters, no numbers, no labels, no watermark, no extra decorative objects; original design only; no mockup, no surrounding scene."
+  }
+}

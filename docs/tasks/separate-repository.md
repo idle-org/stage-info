@@ -1,6 +1,8 @@
 # Task: move Stage Info into its own repository
 
-Status: **not started**. Written 2026-12-08 for a separate agent session.
+Status: **done in this repository** (2026-12-09; history kept, version
+continued from 0.8.9, the PowerPoint Video Monitor status interface stays in
+`beffroi-tools` and is linked). Written 2026-12-08 for a separate agent session.
 Requested by the repository owner.
 
 ## Goal

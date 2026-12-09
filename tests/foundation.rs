@@ -192,7 +192,7 @@ fn signal_timing_preserves_fractional_rates_and_scan_format() {
 #[test]
 fn versioned_config_contract() {
     // v1 files migrate: the start tab is kept, new fields take their defaults.
-    let example = include_str!("../../../docs/interfaces/examples/stage-info-v1.json");
+    let example = include_str!("../docs/interfaces/examples/stage-info-v1.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.start_tab, Tab::Overview);
     assert_eq!(config.version, 3);
@@ -201,7 +201,7 @@ fn versioned_config_contract() {
     assert!(config.manual_peers.is_empty());
 
     // v2 files migrate unchanged, without recent roles.
-    let example = include_str!("../../../docs/interfaces/examples/stage-info-v2.json");
+    let example = include_str!("../docs/interfaces/examples/stage-info-v2.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(
         (config.version, config.role.as_str()),
@@ -210,7 +210,7 @@ fn versioned_config_contract() {
     assert!(config.recent_roles.is_empty());
     assert!(Config::parse(r#"{"version":2,"recent_roles":["A"]}"#).is_err());
 
-    let example = include_str!("../../../docs/interfaces/examples/stage-info-v3.json");
+    let example = include_str!("../docs/interfaces/examples/stage-info-v3.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.recent_roles, ["PowerPoint Main", "PC Video 1"]);
     assert_eq!(config.role, "PowerPoint Main");
@@ -500,7 +500,7 @@ fn discovery_finds_peers_automatically_by_mdns() {
 #[test]
 fn documented_discovery_examples_decode() {
     use stage_info::discovery::wire::{self, Message, Rejected};
-    let hello = include_str!("../../../docs/interfaces/examples/stage-info-hello-v2.json");
+    let hello = include_str!("../docs/interfaces/examples/stage-info-hello-v2.json");
     let compact =
         serde_json::to_vec(&serde_json::from_str::<serde_json::Value>(hello).unwrap()).unwrap();
     let Ok(Message::Hello { identity, .. }) = wire::decode_datagram(&compact) else {
@@ -509,7 +509,7 @@ fn documented_discovery_examples_decode() {
     assert_eq!(identity.role, "PowerPoint Main");
     assert_eq!(identity.port, 47474);
 
-    let info = include_str!("../../../docs/interfaces/examples/stage-info-info-v2.json");
+    let info = include_str!("../docs/interfaces/examples/stage-info-info-v2.json");
     let decoded = wire::decode_info(info.as_bytes()).unwrap();
     assert_eq!(decoded.identity, identity);
     assert_eq!(decoded.dropped, 0);
@@ -527,8 +527,8 @@ fn documented_discovery_examples_decode() {
     );
 
     for old in [
-        include_str!("../../../docs/interfaces/examples/stage-info-hello-v1.json"),
-        include_str!("../../../docs/interfaces/examples/stage-info-info-v1.json"),
+        include_str!("../docs/interfaces/examples/stage-info-hello-v1.json"),
+        include_str!("../docs/interfaces/examples/stage-info-info-v1.json"),
     ] {
         let expected = Err(Rejected::Incompatible {
             name: "EXAMPLE-PLAYBACK-1".into(),

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Own repository.** Stage Info moved from `beffroi-tools` to
+  `idle-org/stage-info` with its history; no user-visible change (same binary,
+  preferences file, protocol, archives and version line). Gates rerun in the new
+  repository.
 - **Remote IP change (Windows).** From a machine card, **Change IP address…**
   asks another computer to change one adapter's IPv4 settings (address, prefix,
   gateway, DNS, or DHCP). Only when that computer runs Stage Info as
@@ -25,7 +29,6 @@
   capability and `app-launch`/`request-status` requests; preferences v3 gain
   `allow_remote_launch` and `share_app_titles`. Tested with a fake backend,
   over loopback and under Wine; real launches still need Windows hardware.
-- Planned: [separating Stage Info into its own repository](tasks/separate-repository.md).
 - Editing the machine role offers the roles used before on this computer (each
   with **×** to remove, e.g. a typo) and common presets (PowerPoint Main, PC
   Video 1, Timer…). Saved as `recent_roles` in preferences **v3**; v1/v2 files

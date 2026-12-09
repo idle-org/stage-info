@@ -1,0 +1,10 @@
+# Build output, coverage and release archives
+/target/
+/coverage/
+/dist/
+/build/
+__pycache__/
+*.py[cod]
+# Local secrets
+*token*.txt
+.env

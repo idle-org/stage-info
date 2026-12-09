@@ -7,8 +7,8 @@ use stage_info::{
     report,
 };
 
-const INFO: &str = include_str!("../../../docs/interfaces/examples/stage-info-info-v2.json");
-const HELLO: &str = include_str!("../../../docs/interfaces/examples/stage-info-hello-v2.json");
+const INFO: &str = include_str!("../docs/interfaces/examples/stage-info-info-v2.json");
+const HELLO: &str = include_str!("../docs/interfaces/examples/stage-info-hello-v2.json");
 /// Fields without which a message is not a Stage Info message.
 const CORE: [&str; 4] = ["app", "protocol", "id", "type"];
 

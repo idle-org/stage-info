@@ -145,8 +145,9 @@ every host. Mocked data alone cannot validate actual Windows signal timing.
 Requested by the owner. Each specification includes the boundary change it
 needs; until it is built and validated, everything above stays as stated.
 
-- [Separate repository](tasks/separate-repository.md): move Stage Info out of
-  this workspace with its history, keeping users' files, binary and protocol.
+- [Separate repository](tasks/separate-repository.md): done 2026-12-09; Stage
+  Info now lives in `idle-org/stage-info` with its history, keeping users'
+  files, binary and protocol.
 
 
 ## Show applications validation

@@ -4,7 +4,7 @@ A small desktop app for event, rental and staging crews: find an IP
 address, check what resolution the computer is sending, and see every other
 show computer by its role (PowerPoint Main, PC Video 1, Timer…), without a terminal.
 
-<img src="../../crates/stage-info/assets/app-icon.png" width="96" alt="Stage Info application icon">
+<img src="../assets/app-icon.png" width="96" alt="Stage Info application icon">
 
 Windows is the primary target. Live collection uses native APIs only, with no
 admin rights, shell commands or localized `ipconfig` parsing:
@@ -112,7 +112,7 @@ networks, otherwise other machines can only be seen, not reached. Unticking
 sharing stops announcing at once and tells the others it left. Demo data is never
 shared. Details are readable by anyone on the local network: there is no
 authentication, so keep sharing off on untrusted networks. See the
-[protocol](../interfaces/stage-info.md#discovery-protocol-2).
+[protocol](interfaces/stage-info.md#discovery-protocol-2).
 
 **Show applications.** Each computer reports which applications from a fixed
 catalog of show software are running (PowerPoint, PowerPoint Video Monitor with
@@ -169,6 +169,6 @@ information is never written. If the folder is read-only, the change applies
 until Stage Info closes and a notice says so. Invalid preferences produce a
 visible error and use defaults without changing the file. Version 1 files are
 read as is. See the [config, protocol and text summary
-contract](../interfaces/stage-info.md) and [example](../interfaces/examples/stage-info-v2.json).
+contract](interfaces/stage-info.md) and [example](interfaces/examples/stage-info-v2.json).
 
 [Manual](manual.md) · [Implementation plan and suggested information](plan.md) · [Changelog](changelog.md)

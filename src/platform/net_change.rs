@@ -917,9 +917,8 @@ mod tests {
         };
         save_journal(&path, &journal).unwrap();
         assert_eq!(load_journal(&path), Ok(Some(journal)));
-        let example = include_str!(
-            "../../../../docs/interfaces/examples/stage-info-network-rollback-v1.json"
-        );
+        let example =
+            include_str!("../../docs/interfaces/examples/stage-info-network-rollback-v1.json");
         fs::write(&path, example).unwrap();
         assert_eq!(load_journal(&path).unwrap().unwrap().adapter, "Ethernet");
         fs::write(&path, r#"{"version":2}"#).unwrap();
@@ -940,7 +939,7 @@ mod tests {
 
     fn load_example() -> Journal {
         serde_json::from_str(include_str!(
-            "../../../../docs/interfaces/examples/stage-info-network-rollback-v1.json"
+            "../../docs/interfaces/examples/stage-info-network-rollback-v1.json"
         ))
         .unwrap()
     }

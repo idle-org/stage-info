@@ -1,9 +1,9 @@
 [package]
 name = "stage-info"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
+version = "0.8.9"
+edition = "2024"
+license = "MIT"
+repository = "https://proxy.dandaedre.com/gitea/idle-org/stage-info"
 description = "Quick, readable network and display information for event crews"
 
 [features]
@@ -57,3 +57,9 @@ required-features = ["desktop"]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }.tgz"
 pkg-fmt = "tgz"
 bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
