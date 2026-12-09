@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.0 — 2026-12-09
+
 - **Computer tab.** Operating system and version, uptime, power (mains or
   battery, with the charge) and the default sound output, for a handover; also
   in other machines' details window and as a `COMPUTER` block in the summary.
