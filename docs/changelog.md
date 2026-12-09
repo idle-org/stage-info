@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **README for users.** The repository README now leads with a screenshot,
+  download and `cargo binstall` instructions, and a plain-language tour of the
+  features; developer commands moved to a collapsed section. No code change.
 - **Own repository.** Stage Info moved from `beffroi-tools` to
   `idle-org/stage-info` with its history; no user-visible change (same binary,
   preferences file, protocol, archives and version line). Gates rerun in the new
