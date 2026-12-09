@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Releases are copied to Gitea.** After publishing on GitHub, the release
+  workflow creates the same release (title, message, files) on the Gitea mirror
+  with `scripts/gitea_release.py`, once the mirrored tag is there. Tested against
+  a fake Gitea server and for real: 0.9.0 was copied, its 9 files match
+  `SHA256SUMS`, and a second run left no duplicates.
 - **Website.** A one-page site at `https://idle-org.github.io/stage-info/`
   (`site/`, published by `.github/workflows/pages.yml`): features with
   screenshots, per-system install steps with a download button that picks the

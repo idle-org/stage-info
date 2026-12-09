@@ -54,7 +54,8 @@ for users unless a task says otherwise. See `docs/plan.md`.
   the GitHub release workflow.
 - `.github/workflows/release.yml`: builds every target and publishes the GitHub
   release on a `vX.Y.Z` tag push; `mirror-gitea.yml` copies every branch and
-  tag to Gitea (`docs/development/releases.md`).
+  tag to Gitea, and `release.yml` copies each release to Gitea
+  (`docs/development/releases.md`).
 - `scripts/` and `tests/*.py`: CI coverage gate and badges, desktop launcher
   helper, GitHub release helper (`github_release.py`).
 - `Jenkinsfile`: CI on the `rust_no_docker` FreeBSD jail agent.

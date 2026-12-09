@@ -20,10 +20,17 @@ portable archive directly; without it, links open the latest release page.
 GitHub push (branch, tag or deletion), every 8 hours, and on a manual run,
 `.github/workflows/mirror-gitea.yml` clones the GitHub branches and tags and
 force-pushes them to Gitea, pruning refs that exist only there. Gitea's Jenkins
-webhook then runs CI and the badges as before. Releases and their files are not
-mirrored; Gitea has none.
+webhook then runs CI and the badges as before.
 
-It needs the GitHub repository secret `GITEA_MIRROR_TOKEN`: a Gitea token with
+Releases are copied too: the last job of `release.yml` (`gitea`) runs
+`scripts/gitea_release.py`, which waits for the mirrored tag (up to 10 minutes,
+so Gitea never creates the tag on another commit), then creates the Gitea
+release with the same title, message, pre-release flag and files. A re-run
+updates the message and replaces files of the same name. To copy an older
+release by hand, download its files into a folder and run the script with
+`GITEA_TOKEN` set (see its `--help`).
+
+Both need the GitHub repository secret `GITEA_MIRROR_TOKEN`: a Gitea token with
 write access to the repository (scope `write:repository`). Without it the
 workflow fails with a message naming the secret. In a local clone, disable
 pushes to Gitea with `git remote set-url --push gitea DISABLED`.

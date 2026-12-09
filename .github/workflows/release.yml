@@ -3,6 +3,7 @@
 #   push tag vX.Y.Z  build, then publish the GitHub release "Stage Info X.Y.Z"
 #                    (the tag must match Cargo.toml; a "-" in the version marks a pre-release)
 #   manual run       build only; archives stay on the workflow run
+# A published release is then copied to the Gitea mirror (job "gitea").
 name: Release
 
 on:
@@ -99,6 +100,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - name: Check tag
@@ -138,3 +143,35 @@ jobs:
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "Stage Info $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${kind[@]}"
           fi
+
+  gitea:
+    name: Copy release to Gitea
+    needs: release
+    if: needs.release.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: stage-info-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: SHA256SUMS
+          path: dist
+      - name: Create or update the Gitea release
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.release.outputs.version }}
+          PRERELEASE: ${{ needs.release.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          python3 scripts/github_release.py notes \
+            --tree-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG" \
+            --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/notes.md"
+          flag=(); [[ "$PRERELEASE" == true ]] && flag=(--prerelease)
+          # Waits for the "Mirror to Gitea" workflow to push the tag first.
+          python3 scripts/gitea_release.py --tag "$TAG" --title "Stage Info $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --dir dist "${flag[@]}"
