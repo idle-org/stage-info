@@ -111,8 +111,12 @@ The Overview tab shows the same list for this computer, with what each has open:
 
 ![Show applications on the Overview](images/09-show-applications.png)
 
-On Windows, **Start PowerPoint Video Monitor** starts it if it is installed
-beside Stage Info or in the usual program folders. **Restart PowerPoint Video
+On Windows, **Start PowerPoint Video Monitor** finds it, in this order: beside
+Stage Info (or in a sibling `powerpoint-video-monitor` folder), in the usual
+program folders, where Config Central installs it
+(`%LOCALAPPDATA%\ConfigCentral\apps\…\powerpoint-video-monitor`, the version it
+marks current), and otherwise in your Downloads, Documents and Desktop folders
+(also their OneDrive copies), up to three folders deep, newest copy first. **Restart PowerPoint Video
 Monitor…** asks first, asks it to close, waits 10 s, and only ends it after a
 second confirmation. Stage Info never closes PowerPoint, vMix or anything else.
 

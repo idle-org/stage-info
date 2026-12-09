@@ -160,7 +160,8 @@ Toolhelp/CreateProcessW/WM_CLOSE code; tests and `--print` ran under Wine,
 exercising the real process snapshot. Config Central (`../config-central`) was
 not available when the catalog was written: compare its profiles and add missing
 entries. Not yet checked on Windows hardware: launching and restarting
-PowerPoint Video Monitor (portable bundle and installed), a monitor that ignores
+PowerPoint Video Monitor (portable bundle, Config Central install, a copy in
+Downloads or Documents), a monitor that ignores
 `WM_CLOSE`, the remote consent flow between two PCs, and the executable names
 of vMix, Resolume Avenue and Companion 4/5 (only third-party sources).
 

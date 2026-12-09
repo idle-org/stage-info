@@ -376,7 +376,8 @@ impl Job {
     fn start(entry: &'static CatalogEntry, backend: &dyn Backend) -> Phase {
         match backend.locate(entry) {
             None => Phase::Failed(format!(
-                "{} is not installed where Stage Info looks",
+                "{} was not found beside Stage Info, in Config Central, in the program \
+                 folders, or in Downloads, Documents or Desktop",
                 entry.name
             )),
             Some(path) => match backend.start(&path) {
@@ -521,7 +522,7 @@ pub fn candidate_paths(
     id: &str,
     name: &str,
     beside: Option<&Path>,
-    env: impl Fn(&str) -> Option<String>,
+    env: &impl Fn(&str) -> Option<String>,
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(dir) = beside {
@@ -543,9 +544,152 @@ pub fn candidate_paths(
     out
 }
 
+/// Config Central keeps each portable application under
+/// `<data root>/apps/<source>/<id>/`, with `current.json` naming the active
+/// version folder and the executable inside it. Returns every receipt's
+/// executable that exists; malformed or escaping receipts are skipped.
+pub fn config_central_executables(data_root: &Path, id: &str) -> Vec<PathBuf> {
+    let Ok(sources) = std::fs::read_dir(data_root.join("apps")) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for source in sources.flatten() {
+        let root = source.path().join(id);
+        let Ok(text) = std::fs::read_to_string(root.join("current.json")) else {
+            continue;
+        };
+        if let Some(relative) = receipt_executable(text.trim_start_matches('\u{feff}')) {
+            let path = root.join(relative);
+            if path.is_file() {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// The executable named by a Config Central receipt (schema 1), relative to
+/// the application folder, or `None` when the receipt is not understood or
+/// would point outside it.
+pub fn receipt_executable(text: &str) -> Option<PathBuf> {
+    let receipt: serde_json::Value = serde_json::from_str(text).ok()?;
+    if receipt.get("schemaVersion")?.as_u64()? != 1 {
+        return None;
+    }
+    let directory = receipt.get("directory")?.as_str()?;
+    let executable = receipt.get("executable")?.as_str()?;
+    if !directory.starts_with("versions/") {
+        return None;
+    }
+    let mut path = PathBuf::new();
+    for part in directory.split('/').chain(executable.split(['/', '\\'])) {
+        if part.is_empty() || part == "." || part == ".." || part.contains(':') {
+            return None;
+        }
+        path.push(part);
+    }
+    Some(path)
+}
+
+/// Most folders visited by one [`search_folders`] call, so a huge Downloads
+/// folder cannot stall a launch.
+pub const SEARCH_BUDGET: usize = 4000;
+
+/// Copies of `exe` under `roots`, at most `max_depth` folders deep, newest
+/// first. Links and junctions are not followed; at most `budget` folders are read.
+pub fn search_folders(
+    roots: &[PathBuf],
+    exe: &str,
+    max_depth: usize,
+    budget: usize,
+) -> Vec<PathBuf> {
+    let mut queue: std::collections::VecDeque<(PathBuf, usize)> =
+        roots.iter().map(|root| (root.clone(), 0)).collect();
+    let mut visited = 0;
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    while let Some((dir, depth)) = queue.pop_front() {
+        if visited >= budget {
+            break;
+        }
+        visited += 1;
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name();
+            if kind.is_dir() {
+                let hidden = name.to_string_lossy().starts_with('.');
+                if depth < max_depth && !hidden {
+                    queue.push_back((entry.path(), depth + 1));
+                }
+            } else if kind.is_file() && name.to_string_lossy().eq_ignore_ascii_case(exe) {
+                let modified = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                found.push((modified, entry.path()));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
+/// The user's Downloads, Documents and Desktop folders (also their OneDrive
+/// copies), where a downloaded archive is often extracted.
+pub fn user_folders(env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for base in [env("USERPROFILE"), env("HOME"), env("OneDrive")]
+        .into_iter()
+        .flatten()
+    {
+        for name in ["Downloads", "Documents", "Desktop"] {
+            let path = PathBuf::from(&base).join(name);
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// Where `exe` is, looking in order: the fixed [`candidate_paths`], Config
+/// Central's portable installs, then a bounded search of the user's folders
+/// (newest copy wins).
+pub fn locate_in(
+    exe: &str,
+    id: &str,
+    name: &str,
+    beside: Option<&Path>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    if let Some(path) = candidate_paths(exe, id, name, beside, &env)
+        .into_iter()
+        .find(|p| p.is_file())
+    {
+        return Some(path);
+    }
+    if let Some(local) = env("LOCALAPPDATA")
+        && let Some(path) = config_central_executables(&Path::new(&local).join("ConfigCentral"), id)
+            .into_iter()
+            .next()
+    {
+        return Some(path);
+    }
+    search_folders(&user_folders(&env), exe, 3, SEARCH_BUDGET)
+        .into_iter()
+        .next()
+}
+
 #[cfg(windows)]
 mod native {
-    use super::{Backend, CatalogEntry, candidate_paths};
+    use super::{Backend, CatalogEntry, locate_in};
     use std::{
         os::windows::ffi::OsStrExt,
         path::{Path, PathBuf},
@@ -629,11 +773,9 @@ mod native {
             let beside = std::env::current_exe()
                 .ok()
                 .and_then(|p| p.parent().map(Path::to_path_buf));
-            candidate_paths(exe, entry.id, entry.name, beside.as_deref(), |key| {
+            locate_in(exe, entry.id, entry.name, beside.as_deref(), |key| {
                 std::env::var(key).ok()
             })
-            .into_iter()
-            .find(|p| p.is_file())
         }
 
         fn start(&self, path: &Path) -> Result<(), String> {
@@ -814,11 +956,102 @@ mod tests {
             "x-id",
             "X App",
             Some(Path::new("/bundle/stage-info")),
-            |key| (key == "ProgramFiles").then(|| "/pf".to_string()),
+            &|key: &str| (key == "ProgramFiles").then(|| "/pf".to_string()),
         );
         assert_eq!(paths[0], Path::new("/bundle/stage-info/x.exe"));
         assert_eq!(paths[1], Path::new("/bundle/x-id/x.exe"));
         assert!(paths.contains(&PathBuf::from("/pf/X App/x.exe")));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("stage-info-apps-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"exe").unwrap();
+    }
+
+    #[test]
+    fn config_central_receipts_are_followed_and_checked() {
+        let receipt = r#"{"schemaVersion":1,"directory":"versions/0.8.4-0123456789abcdef0123456789abcdef","executable":"pvm-v0.8.4/x.exe"}"#;
+        assert_eq!(
+            receipt_executable(receipt),
+            Some(
+                [
+                    "versions",
+                    "0.8.4-0123456789abcdef0123456789abcdef",
+                    "pvm-v0.8.4",
+                    "x.exe"
+                ]
+                .iter()
+                .collect()
+            )
+        );
+        for bad in [
+            r#"{"schemaVersion":2,"directory":"versions/a","executable":"x.exe"}"#,
+            r#"{"schemaVersion":1,"directory":"other/a","executable":"x.exe"}"#,
+            r#"{"schemaVersion":1,"directory":"versions/a","executable":"../../x.exe"}"#,
+            r#"{"schemaVersion":1,"directory":"versions/a","executable":"C:/x.exe"}"#,
+            r#"{"schemaVersion":1,"directory":"versions/a"}"#,
+            "not json",
+        ] {
+            assert_eq!(receipt_executable(bad), None, "{bad}");
+        }
+
+        let local = scratch("cc");
+        let app = local.join("ConfigCentral/apps/beffroi/x-id");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("current.json"), format!("\u{feff}{receipt}")).unwrap();
+        let exe = app.join("versions/0.8.4-0123456789abcdef0123456789abcdef/pvm-v0.8.4/x.exe");
+        assert_eq!(
+            locate_in("x.exe", "x-id", "X", None, |k: &str| (k == "LOCALAPPDATA")
+                .then(|| local.display().to_string())),
+            None,
+            "receipt without the file"
+        );
+        touch(&exe);
+        let env = |k: &str| (k == "LOCALAPPDATA").then(|| local.display().to_string());
+        assert_eq!(locate_in("x.exe", "x-id", "X", None, env), Some(exe));
+        std::fs::remove_dir_all(&local).unwrap();
+    }
+
+    #[test]
+    fn user_folders_are_searched_shallowly_newest_first() {
+        let home = scratch("home");
+        let old = home.join("Documents/tools/X.EXE");
+        let new = home.join("Downloads/pvm-v0.9/pvm/x.exe");
+        let deep = home.join("Downloads/a/b/c/d/x.exe");
+        let hidden = home.join("Desktop/.cache/x.exe");
+        for path in [&old, &deep, &hidden] {
+            touch(path);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        touch(&new);
+        let roots =
+            user_folders(|k: &str| (k == "USERPROFILE").then(|| home.display().to_string()));
+        assert_eq!(roots.len(), 3);
+        assert_eq!(
+            search_folders(&roots, "x.exe", 3, SEARCH_BUDGET),
+            [new.clone(), old]
+        );
+        // The budget bounds the work; nothing is found when it runs out first.
+        assert!(search_folders(&roots, "x.exe", 3, 1).is_empty());
+        let env = |k: &str| (k == "USERPROFILE").then(|| home.display().to_string());
+        assert_eq!(locate_in("x.exe", "x-id", "X", None, env), Some(new));
+        // A copy beside Stage Info wins over everything else.
+        let beside = home.join("bundle");
+        touch(&beside.join("x.exe"));
+        let env = |k: &str| (k == "USERPROFILE").then(|| home.display().to_string());
+        assert_eq!(
+            locate_in("x.exe", "x-id", "X", Some(&beside), env),
+            Some(beside.join("x.exe"))
+        );
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// A fake process table recording every call.
@@ -876,7 +1109,7 @@ mod tests {
         let again = Job::launch(pvm(), &fake);
         assert!(again.message().contains("already running"));
         let missing = Job::launch(pvm(), &Fake::default());
-        assert!(missing.message().contains("not installed"));
+        assert!(missing.message().contains("was not found"));
         let protected = Job::launch(entry("powerpoint").unwrap(), &fake);
         assert!(protected.message().contains("status only"));
         let failing = Fake {

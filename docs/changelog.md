@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **PowerPoint Video Monitor is found in more places.** Besides the folder next
+  to Stage Info and the program folders, **Start PowerPoint Video Monitor**
+  follows Config Central's install receipt
+  (`%LOCALAPPDATA%\ConfigCentral\apps\<source>\powerpoint-video-monitor\current.json`)
+  and then searches Downloads, Documents and Desktop (and their OneDrive copies),
+  three folders deep, newest copy first, reading at most 4000 folders and never
+  following links. Tested with temporary folders on Linux; not yet on Windows.
 - **Machines tab: Details works again.** A click area laid over each machine
   card took every click, so its Details, Change IP address… and Start/Restart
   PPT Video Monitor… buttons did nothing (right-click still worked). The card now
