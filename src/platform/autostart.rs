@@ -427,6 +427,7 @@ mod native {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |key| {
             pairs
