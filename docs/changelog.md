@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fix: Match signal to desktop always said the output was "no longer an
+  active output".** The display's source is shown without Windows' `\\.\`
+  prefix (`DISPLAY2`) but was compared with the full name (`\\.\DISPLAY2`),
+  so no output ever matched and nothing was tried. Names are now compared and
+  passed to Windows in full; a test ties what the Displays tab shows to what
+  Match signal looks for.
+
 ## v0.10.1 — 2026-12-09
 
 - **Match signal to desktop tries another way.** It now first sets the

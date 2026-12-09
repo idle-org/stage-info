@@ -64,6 +64,18 @@ pub fn set_config_result(code: i32) -> Result<(), String> {
     }
 }
 
+/// Windows' GDI device name for a display's `source` as Stage Info shows it
+/// (`DISPLAY2` becomes `\\.\DISPLAY2`; a full name stays as it is).
+pub fn gdi_device_name(source: &str) -> String {
+    let short = source.trim_start_matches(r"\\.\");
+    format!(r"\\.\{short}")
+}
+
+/// Whether two GDI device names, short or full, name the same desktop.
+pub fn same_source(a: &str, b: &str) -> bool {
+    gdi_device_name(a).eq_ignore_ascii_case(&gdi_device_name(b))
+}
+
 /// Plain-language meaning of a `ChangeDisplaySettingsEx` result code.
 pub fn change_settings_result(code: i32) -> Result<(), String> {
     match code {
@@ -103,7 +115,10 @@ pub struct Applied {
 
 #[cfg(windows)]
 mod native {
-    use super::{Applied, MODE_IDX_INVALID, change_settings_result, reindex, set_config_result};
+    use super::{
+        Applied, MODE_IDX_INVALID, change_settings_result, gdi_device_name, reindex, same_source,
+        set_config_result,
+    };
     use crate::{
         model::Pixels,
         platform::windows::{Config, query_display_config, source_name},
@@ -123,7 +138,10 @@ mod native {
     /// Way 1: set the output's current mode again, asking the driver not to
     /// scale (`DMDFO_DEFAULT`), so it sends the desktop size itself.
     fn unscaled_mode(source: &str) -> Result<(), String> {
-        let name: Vec<u16> = source.encode_utf16().chain(Some(0)).collect();
+        let name: Vec<u16> = gdi_device_name(source)
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
         let device = PCWSTR(name.as_ptr());
         let mut mode = DEVMODEW {
             dmSize: u16::try_from(std::mem::size_of::<DEVMODEW>()).unwrap_or(u16::MAX),
@@ -168,7 +186,7 @@ mod native {
             .enumerate()
             .filter(|(_, path)| {
                 source_name(path.sourceInfo.adapterId, path.sourceInfo.id)
-                    .is_some_and(|name| name.eq_ignore_ascii_case(source))
+                    .is_some_and(|name| same_source(&name, source))
             })
             .map(|(index, _)| index)
             .collect();
@@ -372,6 +390,23 @@ mod tests {
         assert_eq!(reindex(5, 5), MODE_IDX_INVALID);
         assert_eq!(reindex(6, 5), 5);
         assert_eq!(reindex(MODE_IDX_INVALID, 5), MODE_IDX_INVALID);
+    }
+
+    #[test]
+    fn shown_source_names_find_windows_device_names() {
+        assert_eq!(gdi_device_name("DISPLAY2"), r"\\.\DISPLAY2");
+        assert_eq!(gdi_device_name(r"\\.\DISPLAY2"), r"\\.\DISPLAY2");
+        assert!(same_source(r"\\.\DISPLAY2", "display2"));
+        assert!(!same_source(r"\\.\DISPLAY12", "DISPLAY1"));
+        // What the Displays tab shows is what Match signal is given.
+        let raw = crate::platform::classify::RawPath {
+            source_name: Some(r"\\.\DISPLAY3".into()),
+            ..Default::default()
+        };
+        let shown = crate::platform::classify::display_from_path(0, &raw)
+            .source
+            .unwrap();
+        assert!(same_source(r"\\.\DISPLAY3", &shown));
     }
 
     #[test]
