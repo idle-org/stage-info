@@ -15,7 +15,7 @@ No terminal, no `ipconfig`, no admin rights.
   <img src="https://assets.dandaedre.com/coverage/idle-org/stage-info/main/coverage.svg" alt="Line coverage">
 </p>
 
-[**Download**](https://proxy.dandaedre.com/gitea/idle-org/stage-info/releases) ·
+[**Download**](https://github.com/idle-org/stage-info/releases/latest) ·
 [Manual](docs/manual.md) ·
 [Changelog](docs/changelog.md)
 
@@ -43,13 +43,15 @@ or *"why is the projector getting 4K?"*. Stage Info answers in one look:
 
 ### Download (recommended)
 
-1. Open the [**Releases page**](https://proxy.dandaedre.com/gitea/idle-org/stage-info/releases)
+1. Open the [**Releases page**](https://github.com/idle-org/stage-info/releases/latest)
    and download the *portable* archive for your system:
 
    | System | File |
    | --- | --- |
    | Windows 10 / 11 | `stage-info-portable-x86_64-pc-windows-gnu-vX.Y.Z.zip` |
    | Linux (x86-64) | `stage-info-portable-x86_64-unknown-linux-gnu-vX.Y.Z.tgz` |
+   | macOS, Apple Silicon | `stage-info-portable-aarch64-apple-darwin-vX.Y.Z.zip` |
+   | macOS, Intel | `stage-info-portable-x86_64-apple-darwin-vX.Y.Z.zip` |
 
 2. Unzip it anywhere: desktop, USB stick, show drive.
 3. Double-click **`stage-info.exe`** (Windows) or run `./stage-info` (Linux).
@@ -62,20 +64,24 @@ and machine list from one computer to the next.
 > On Windows, the firewall asks the first time Stage Info starts. Allow it on
 > **private networks** so the other show computers can see this one.
 
+> [!NOTE]
+> On macOS the program is not signed. If macOS refuses to open it, choose
+> **System Settings → Privacy & Security → Open Anyway**.
+
 ### With cargo-binstall
 
 If you have Rust and [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall),
 this fetches the prebuilt binary from the releases:
 
 ```sh
-cargo binstall --git https://proxy.dandaedre.com/gitea/idle-org/stage-info stage-info
+cargo binstall --git https://github.com/idle-org/stage-info stage-info
 ```
 
 <details>
 <summary>Build from source instead</summary>
 
 ```sh
-cargo install --locked --git https://proxy.dandaedre.com/gitea/idle-org/stage-info stage-info
+cargo install --locked --git https://github.com/idle-org/stage-info stage-info
 ```
 
 Or, from a clone of this repository, `cargo run --release`.
@@ -185,7 +191,8 @@ cargo run --release -- --print      # text summary in the terminal
 cargo run --release -- --demo-data  # labelled example data (hidden debug flag)
 ```
 
-Portable archives are built with
+Releases are built and published by GitHub Actions when a `vX.Y.Z` tag is
+pushed; see [releases](docs/development/releases.md). Local archives:
 `rust_realease . --package stage-info --config rust-release.toml`.
 Contribution rules and quality gates are in [AGENTS.md](AGENTS.md).
 </details>

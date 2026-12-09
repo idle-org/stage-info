@@ -1,0 +1,140 @@
+# Build Stage Info for every release target and publish a GitHub release.
+# See docs/development/releases.md.
+#   push tag vX.Y.Z  build, then publish the GitHub release "Stage Info X.Y.Z"
+#                    (the tag must match Cargo.toml; a "-" in the version marks a pre-release)
+#   manual run       build only; archives stay on the workflow run
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  cross:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+      - name: Check tag
+        run: python3 scripts/github_release.py version
+      - name: Build
+        # Cross.toml pins the same container images as local rust_realease builds.
+        run: cross build --release --locked --package stage-info --target ${{ matrix.target }}
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          ext=""; [[ "$TARGET" == *windows* ]] && ext=".exe"
+          python3 scripts/github_release.py package --target "$TARGET" \
+            --binary "target/$TARGET/release/stage-info$ext" --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stage-info-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.target }})
+    runs-on: macos-latest  # Apple Silicon; builds Intel natively with the x86_64 target
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Check tag
+        run: python3 scripts/github_release.py version
+      - name: Build
+        run: cargo build --release --locked --package stage-info --target ${{ matrix.target }}
+      - name: Smoke test
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bin="target/$TARGET/release/stage-info"
+          if [[ "$TARGET" == x86_64-* ]]; then arch -x86_64 "$bin" --version; else "$bin" --version; fi
+      - name: Package
+        run: |
+          python3 scripts/github_release.py package --target ${{ matrix.target }} \
+            --binary target/${{ matrix.target }}/release/stage-info --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stage-info-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Checksums and GitHub release
+    needs: [cross, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tag
+        id: version
+        run: python3 scripts/github_release.py version | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: stage-info-*
+          merge-multiple: true
+      - name: Checksums
+        # A re-run may also download the SHA256SUMS of an earlier attempt.
+        run: cd dist && rm -f SHA256SUMS && sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS
+      - name: Publish GitHub release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          python3 scripts/github_release.py notes \
+            --tree-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG" \
+            --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/notes.md"
+          kind=(--latest); [[ "$PRERELEASE" == true ]] && kind=(--prerelease)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Re-run: refresh the message and replace the assets.
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Stage Info $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Stage Info $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${kind[@]}"
+          fi

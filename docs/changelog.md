@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **GitHub first, automatic releases.** The repository now lives at
+  `https://github.com/idle-org/stage-info` (`Cargo.toml` `repository`, README
+  links and cargo-binstall now point there). Pushing a `vX.Y.Z` tag matching
+  `Cargo.toml` runs `.github/workflows/release.yml`: Windows and Linux via
+  `cross`, Apple Silicon and Intel macOS natively, the same archive names and
+  layouts as `rust_realease` (read from `rust-release.toml`), `SHA256SUMS`, and a
+  GitHub release whose message is the version's changelog section. See
+  `docs/development/releases.md`. Tested locally: archive layouts match a local
+  `rust_realease` build and macOS compiles (`cargo check`); the workflow itself
+  runs for the first time on the first tag. macOS binaries are unsigned.
 - **README for users.** The repository README now leads with a screenshot,
   download and `cargo binstall` instructions, and a plain-language tour of the
   features; developer commands moved to a collapsed section. No code change.

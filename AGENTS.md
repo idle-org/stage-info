@@ -3,7 +3,8 @@
 Stage Info is a Rust/egui app for quick event-crew network and display
 information; Windows is the primary target. It moved from `beffroi-tools`
 (Gitea `Beffroi/beffroi-tools`) to this repository, `idle-org/stage-info`, with
-its history. Keep the binary name `stage-info`, the preferences file beside the
+its history; GitHub (`https://github.com/idle-org/stage-info`) is now the primary
+remote and publishes releases. Keep the binary name `stage-info`, the preferences file beside the
 executable, the discovery protocol and the portable archive layout unchanged
 for users unless a task says otherwise. See `docs/plan.md`.
 
@@ -46,8 +47,12 @@ for users unless a task says otherwise. See `docs/plan.md`.
   and `portable-quickstart.txt` (the archives' `README.txt`).
 - `docs/interfaces/`: preferences, protocol, text summary, rollback journal and
   desktop launcher contracts, with examples the tests include.
-- `rust-release.toml`: portable bundle overlay for `rust_realease`.
-- `scripts/` and `tests/*.py`: CI coverage gate and badges, desktop launcher helper.
+- `rust-release.toml`: portable bundle overlay for `rust_realease`, also read by
+  the GitHub release workflow.
+- `.github/workflows/release.yml`: builds every target and publishes the GitHub
+  release on a `vX.Y.Z` tag push (`docs/development/releases.md`).
+- `scripts/` and `tests/*.py`: CI coverage gate and badges, desktop launcher
+  helper, GitHub release helper (`github_release.py`).
 - `Jenkinsfile`: CI on the `rust_no_docker` FreeBSD jail agent.
 
 ## Working conventions
@@ -72,8 +77,10 @@ for users unless a task says otherwise. See `docs/plan.md`.
   `python3 -m unittest discover -s tests -v`, and `python3 scripts/ci.py coverage`
   (floor 75 % in `coverage.toml`). Do not exclude production GUI code to raise
   the reported percentage. Report any checks that could not be completed.
-- CI never creates releases or uploads release binaries; it publishes exactly
-  three badge SVGs from main during cleanup.
+- Jenkins CI never creates releases or uploads release binaries; it publishes
+  exactly three badge SVGs from main during cleanup. Only the GitHub release
+  workflow publishes releases, and only from a pushed `vX.Y.Z` tag that matches
+  `Cargo.toml`.
 
 ## Commit every task
 

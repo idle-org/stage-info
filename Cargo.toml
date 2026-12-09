@@ -3,7 +3,7 @@ name = "stage-info"
 version = "0.8.9"
 edition = "2024"
 license = "MIT"
-repository = "https://proxy.dandaedre.com/gitea/idle-org/stage-info"
+repository = "https://github.com/idle-org/stage-info"
 description = "Quick, readable network and display information for event crews"
 
 [features]
