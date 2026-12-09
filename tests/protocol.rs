@@ -355,6 +355,12 @@ fn remote_launch_request_needs_consent_over_loopback() {
     assert!(target.state().inbox.pending.is_none());
 
     target.set_capabilities(vec![requests::APP_LAUNCH.into()]);
+    // Only applications the target lists as launchable are accepted.
+    assert!(send("r0").label().contains("may not be started"));
+    target.set_snapshot(&stage_info::model::Snapshot {
+        launchable: stage_info::model::demo().launchable,
+        ..stage_info::model::Snapshot::default()
+    });
     assert_eq!(send("r2"), Outcome::WaitingConsent);
     let question = target.state().inbox.pending.as_ref().unwrap().question();
     assert!(question.starts_with("Timer (REQ, 127.0.0.1)"), "{question}");

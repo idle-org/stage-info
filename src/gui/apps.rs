@@ -1,21 +1,34 @@
-//! Show applications: the local list with launch/relaunch of PowerPoint Video
-//! Monitor, the consent dialog for requests from other machines, and the
-//! progress of requests sent to them. Nothing here blocks the window: native
+//! Show applications: the local list with launch/relaunch of the applications
+//! the user allows, the window that manages which applications are monitored
+//! and where they are, the consent dialog for requests from other machines,
+//! and the progress of requests sent to them. Nothing here blocks the window: native
 //! calls are short process-table reads, and network requests run on a worker.
 use super::{ACCENT, App, GOOD, MUTED, WARNING, collection_heading, unavailable_card};
 use crate::{
+    config::{self, AppSetting},
     discovery::{
         self,
         requests::{self, Action, Outcome},
     },
-    model::{AppHealth, RunningApp},
-    platform::apps::{self, Backend, Job, Phase},
+    model::{AppCategory, AppHealth, RunningApp},
+    platform::apps::{self, AppSpec, Backend, Job, Phase},
 };
 use eframe::egui;
 use std::{
+    collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+
+/// The "add an application" form.
+#[derive(Default)]
+struct NewApp {
+    name: String,
+    process: String,
+    path: String,
+    category: AppCategory,
+}
 
 /// How long a requester follows a request before giving up.
 const REMOTE_DEADLINE: Duration = Duration::from_secs(120);
@@ -29,9 +42,18 @@ pub(super) struct AppsUi {
     job: Option<(Job, Option<String>)>,
     /// Result of the last finished local job.
     last_message: Option<(String, bool)>,
-    confirm_relaunch: bool,
-    /// Machine id, title and whether to restart, awaiting local confirmation.
-    remote_confirm: Option<(String, String, bool)>,
+    /// Application to restart, awaiting local confirmation.
+    confirm_relaunch: Option<AppSpec>,
+    /// A request to another machine awaiting local confirmation, and its title.
+    remote_confirm: Option<(super::RemoteLaunch, String)>,
+    /// The "Manage applications" window is open.
+    manage_open: bool,
+    /// Location fields being edited, by application id.
+    path_edits: HashMap<String, String>,
+    /// Result of "Find", by application id.
+    found: HashMap<String, Option<PathBuf>>,
+    new_app: NewApp,
+    manage_error: Option<String>,
     /// Requests sent to another machine: title and progress (outcome, finished).
     remote: Option<(String, Progress)>,
     /// Scroll the Overview to this section (screenshots).
@@ -44,8 +66,13 @@ impl Default for AppsUi {
             backend: apps::backend(),
             job: None,
             last_message: None,
-            confirm_relaunch: false,
+            confirm_relaunch: None,
             remote_confirm: None,
+            manage_open: false,
+            path_edits: HashMap::new(),
+            found: HashMap::new(),
+            new_app: NewApp::default(),
+            manage_error: None,
             remote: None,
             reveal: false,
         }
@@ -133,37 +160,39 @@ impl App {
             }
             Ok(list) => app_rows(ui, list),
         }
-        if apps::LAUNCH_SUPPORTED || self.demo {
-            let running = self
-                .snapshot
-                .applications()
-                .iter()
-                .any(|a| a.id == apps::PPT_VIDEO_MONITOR);
+        let specs = self.app_specs();
+        let launchable: Vec<&AppSpec> =
+            specs.iter().filter(|s| s.monitor && s.launchable).collect();
+        if (apps::LAUNCH_SUPPORTED || self.demo) && !launchable.is_empty() {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let busy = self.apps.job.is_some();
                 let enabled = !busy && !self.demo;
-                let label = if running {
-                    "Restart PowerPoint Video Monitor…"
-                } else {
-                    "Start PowerPoint Video Monitor"
-                };
-                let response = ui
-                    .add_enabled(enabled, egui::Button::new(label))
-                    .on_disabled_hover_text(if self.demo {
-                        "Not available with example data"
+                for spec in &launchable {
+                    let running = self.snapshot.applications().iter().any(|a| a.id == spec.id);
+                    let label = if running {
+                        format!("Restart {}…", spec.name)
                     } else {
-                        "Already in progress"
-                    });
-                if response.clicked() {
-                    if running {
-                        self.apps.confirm_relaunch = true;
-                    } else {
-                        let entry = apps::entry(apps::PPT_VIDEO_MONITOR).expect("in catalog");
-                        self.apps.job =
-                            Some((Job::launch(entry, self.apps.backend.as_ref()), None));
+                        format!("Start {}", spec.name)
+                    };
+                    let response = ui
+                        .add_enabled(enabled, egui::Button::new(label))
+                        .on_disabled_hover_text(if self.demo {
+                            "Not available with example data"
+                        } else {
+                            "Already in progress"
+                        });
+                    if response.clicked() {
+                        if running {
+                            self.apps.confirm_relaunch = Some((*spec).clone());
+                        } else {
+                            self.apps.job =
+                                Some((Job::launch(spec, self.apps.backend.as_ref()), None));
+                        }
                     }
                 }
+            });
+            ui.horizontal_wrapped(|ui| {
                 if let Some((job, _)) = &self.apps.job {
                     ui.label(egui::RichText::new(job.message()).color(MUTED));
                 } else if let Some((message, failed)) = &self.apps.last_message {
@@ -176,15 +205,24 @@ impl App {
             });
         }
         ui.add_space(4.0);
+        if ui
+            .add_enabled(!self.demo, egui::Button::new("Manage applications…"))
+            .on_hover_text("Choose which applications to watch, which may be started from here, and where they are")
+            .on_disabled_hover_text("Not available with example data")
+            .clicked()
+        {
+            self.open_manage();
+        }
         let mut changed = false;
         if apps::LAUNCH_SUPPORTED || self.demo {
             changed |= ui
                 .checkbox(
                     &mut self.config.allow_remote_launch,
-                    "Let other machines ask to start or restart PowerPoint Video Monitor here",
+                    "Let other machines ask to start or restart these applications here",
                 )
                 .on_hover_text(
-                    "Off by default. Each request still needs someone here to accept it.",
+                    "Off by default. Only applications allowed to start from here, and each \
+                     request still needs someone here to accept it.",
                 )
                 .changed();
         }
@@ -196,35 +234,317 @@ impl App {
             .changed();
         if changed {
             self.save_config();
-            if let Some(discovery) = &self.discovery {
-                discovery.set_capabilities(self.capabilities());
-                if let Some(live) = &self.live {
-                    discovery.set_snapshot(&self.shared_snapshot(live));
-                }
+            self.publish_apps();
+        }
+    }
+
+    /// Every application this computer knows, with the user's settings.
+    pub(super) fn app_specs(&self) -> Vec<AppSpec> {
+        apps::specs(&self.config.applications)
+    }
+
+    /// Tell other machines about changed settings (capabilities, launchable list).
+    fn publish_apps(&self) {
+        if let Some(discovery) = &self.discovery {
+            discovery.set_capabilities(self.capabilities());
+            if let Some(live) = &self.live {
+                discovery.set_snapshot(&self.shared_snapshot(live));
             }
+        }
+    }
+
+    fn open_manage(&mut self) {
+        self.apps.manage_open = true;
+        self.apps.manage_error = None;
+        self.apps.found.clear();
+        self.apps.path_edits = self
+            .app_specs()
+            .into_iter()
+            .map(|spec| {
+                let path = spec
+                    .path
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                (spec.id, path)
+            })
+            .collect();
+    }
+
+    /// Save application settings, then read again so the list follows.
+    fn applications_changed(&mut self) {
+        self.config.tidy_applications();
+        self.save_config();
+        self.publish_apps();
+        self.refresh();
+    }
+
+    /// Set or clear an application's location; `Err` when it is not valid.
+    fn set_app_path(&mut self, id: &str, text: &str) -> Result<(), String> {
+        let text = text.trim().trim_matches('"').trim();
+        let path = (!text.is_empty()).then(|| text.to_string());
+        let setting = self.config.app_setting(id);
+        let previous = std::mem::replace(&mut setting.path, path);
+        let catalog = apps::entry(id).is_some();
+        if let Err(error) = setting.validate(catalog) {
+            setting.path = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn add_app(&mut self) -> Result<(), String> {
+        let form = &self.apps.new_app;
+        let taken: Vec<String> = self.app_specs().into_iter().map(|s| s.id).collect();
+        let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
+        let text = |t: &str| {
+            let t = t.trim().trim_matches('"').trim();
+            (!t.is_empty()).then(|| t.to_string())
+        };
+        let setting = AppSetting {
+            id: config::custom_app_id(&form.name, &taken),
+            monitor: true,
+            launch: Some(false),
+            path: text(&form.path),
+            name: text(&form.name),
+            process: text(&form.process),
+            category: Some(form.category),
+        };
+        setting.validate(false)?;
+        if self.config.applications.len() >= config::APPS_MAX {
+            return Err(format!("At most {} applications", config::APPS_MAX));
+        }
+        self.config.applications.push(setting);
+        self.apps.new_app = NewApp::default();
+        Ok(())
+    }
+
+    /// The "Manage applications" window.
+    pub(super) fn manage_window(&mut self, ctx: &egui::Context) {
+        if !self.apps.manage_open {
+            return;
+        }
+        let mut open = true;
+        let mut changed = false;
+        let mut remove = None;
+        let specs = self.app_specs();
+        egui::Window::new(egui::RichText::new("Show applications").strong())
+            .id(egui::Id::new("manage-applications"))
+            .open(&mut open)
+            .default_size([760.0, 560.0])
+            .vscroll(true)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Watched applications appear on this computer and on other machines when \
+                         they run. Ticked under Start, they can be started and restarted from \
+                         here (Windows), and asked for by other machines when allowed. Leave \
+                         Location empty to search beside Stage Info, Config Central, the program \
+                         folders, Downloads, Documents and Desktop.",
+                    )
+                    .size(12.0)
+                    .color(MUTED),
+                );
+                ui.add_space(6.0);
+                egui::Grid::new("applications-grid")
+                    .num_columns(5)
+                    .spacing([10.0, 6.0])
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for header in ["Watch", "Application", "Start", "Location", ""] {
+                            ui.label(egui::RichText::new(header).size(12.0).strong().color(MUTED));
+                        }
+                        ui.end_row();
+                        for spec in &specs {
+                            let mut monitor = spec.monitor;
+                            if ui.checkbox(&mut monitor, "").on_hover_text("Watch for it").changed() {
+                                self.config.app_setting(&spec.id).monitor = monitor;
+                                changed = true;
+                            }
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new(&spec.name).strong());
+                                let process = spec.executable().unwrap_or_default();
+                                let kind = if spec.custom { "added" } else { spec.category.label() };
+                                ui.label(
+                                    egui::RichText::new(format!("{kind} · {process}"))
+                                        .size(11.0)
+                                        .color(MUTED),
+                                );
+                            });
+                            let mut launch = spec.launchable;
+                            if ui
+                                .add_enabled(spec.monitor, egui::Checkbox::new(&mut launch, ""))
+                                .on_hover_text(if apps::LAUNCH_SUPPORTED {
+                                    "Offer to start and restart it (closing it asks first)"
+                                } else {
+                                    "Starting applications is only available on Windows; the setting is kept"
+                                })
+                                .changed()
+                            {
+                                self.config.app_setting(&spec.id).launch = Some(launch);
+                                changed = true;
+                            }
+                            ui.vertical(|ui| {
+                                let edit = self.apps.path_edits.entry(spec.id.clone()).or_default();
+                                let field = ui.add(
+                                    egui::TextEdit::singleline(edit)
+                                        .hint_text("found automatically")
+                                        .desired_width(300.0),
+                                );
+                                if field.lost_focus() {
+                                    let text = edit.clone();
+                                    let current = spec.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                                    if text.trim() != current {
+                                        match self.set_app_path(&spec.id, &text) {
+                                            Ok(()) => {
+                                                changed = true;
+                                                self.apps.manage_error = None;
+                                            }
+                                            Err(error) => self.apps.manage_error = Some(error),
+                                        }
+                                    }
+                                }
+                                if let Some(path) = &spec.path
+                                    && !path.is_file()
+                                {
+                                    ui.label(egui::RichText::new("No file there").size(11.0).color(WARNING));
+                                }
+                                if let Some(found) = self.apps.found.get(&spec.id) {
+                                    let text = found.as_ref().map_or_else(
+                                        || "Not found".to_string(),
+                                        |p| format!("Found: {}", p.display()),
+                                    );
+                                    ui.label(egui::RichText::new(text).size(11.0).color(MUTED));
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                if apps::LAUNCH_SUPPORTED
+                                    && ui.small_button("Find").on_hover_text("Look for it now").clicked()
+                                {
+                                    let mut search = spec.clone();
+                                    search.path = None;
+                                    let found = self.apps.backend.locate(&search);
+                                    self.apps.found.insert(spec.id.clone(), found);
+                                }
+                                if let Some(Some(found)) = self.apps.found.get(&spec.id)
+                                    && spec.path.as_ref() != Some(found)
+                                    && ui.small_button("Use").on_hover_text("Save this location").clicked()
+                                {
+                                    let text = found.display().to_string();
+                                    if self.set_app_path(&spec.id, &text).is_ok() {
+                                        self.apps.path_edits.insert(spec.id.clone(), text);
+                                        changed = true;
+                                    }
+                                }
+                                if spec.custom && ui.small_button("Remove").clicked() {
+                                    remove = Some(spec.id.clone());
+                                }
+                            });
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(10.0);
+                collection_heading(ui, "ADD AN APPLICATION", None);
+                let form = &mut self.apps.new_app;
+                egui::Grid::new("add-application")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label("Name");
+                        ui.add(egui::TextEdit::singleline(&mut form.name).hint_text("Millumin"));
+                        ui.end_row();
+                        ui.label("Executable");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.process)
+                                .hint_text("Millumin.exe (or leave empty and give the location)"),
+                        );
+                        ui.end_row();
+                        ui.label("Location");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.path)
+                                .hint_text(r"C:\Program Files\Millumin\Millumin.exe (optional)")
+                                .desired_width(360.0),
+                        );
+                        ui.end_row();
+                        ui.label("Kind");
+                        egui::ComboBox::from_id_salt("add-application-kind")
+                            .selected_text(form.category.label())
+                            .show_ui(ui, |ui| {
+                                for category in [
+                                    AppCategory::Presentation,
+                                    AppCategory::Playback,
+                                    AppCategory::ShowControl,
+                                    AppCategory::Streaming,
+                                    AppCategory::StageTools,
+                                    AppCategory::Other,
+                                ] {
+                                    ui.selectable_value(&mut form.category, category, category.label());
+                                }
+                            });
+                        ui.end_row();
+                    });
+                if ui.button("Add").clicked() {
+                    match self.add_app() {
+                        Ok(()) => {
+                            self.apps.manage_error = None;
+                            changed = true;
+                        }
+                        Err(error) => self.apps.manage_error = Some(error),
+                    }
+                }
+                if let Some(error) = &self.apps.manage_error {
+                    ui.label(egui::RichText::new(error).color(WARNING));
+                }
+                if let Some(error) = &self.save_error {
+                    ui.label(egui::RichText::new(error).color(WARNING));
+                }
+            });
+        if let Some(id) = remove {
+            self.config.applications.retain(|a| a.id != id);
+            changed = true;
+        }
+        if changed {
+            self.applications_changed();
+            let edits = std::mem::take(&mut self.apps.path_edits);
+            self.open_manage();
+            // Keep text still being typed in other rows.
+            for (id, text) in edits {
+                self.apps.path_edits.insert(id, text);
+            }
+        }
+        if !open {
+            self.apps.manage_open = false;
         }
     }
 
     /// The reading other machines receive: titles only when opted in.
     pub(super) fn shared_snapshot(&self, live: &crate::model::Snapshot) -> crate::model::Snapshot {
-        if self.config.share_app_titles {
+        let mut shared = if self.config.share_app_titles {
             live.clone()
         } else {
             live.clone().without_app_titles()
-        }
+        };
+        shared.launchable =
+            if apps::LAUNCH_SUPPORTED && self.config.allow_remote_launch && !self.demo {
+                apps::launchable(&self.app_specs())
+            } else {
+                Vec::new()
+            };
+        shared
     }
 
-    /// Ask another machine to start or restart PowerPoint Video Monitor.
-    pub(super) fn request_remote_launch(&mut self, id: String, relaunch: bool) {
+    /// Ask another machine to start or restart one of its applications.
+    pub(super) fn request_remote_launch(&mut self, request: super::RemoteLaunch) {
         let title = self
             .rows()
             .into_iter()
-            .find(|r| r.id == id)
-            .map_or_else(|| id.clone(), |r| r.title().to_string());
-        self.apps.remote_confirm = Some((id, title, relaunch));
+            .find(|r| r.id == request.machine)
+            .map_or_else(|| request.machine.clone(), |r| r.title().to_string());
+        self.apps.remote_confirm = Some((request, title));
     }
 
-    fn send_remote(&mut self, id: &str, title: String, relaunch: bool) {
+    fn send_remote(&mut self, request: &super::RemoteLaunch, title: String) {
+        let id = request.machine.as_str();
+        let (app, relaunch) = (request.app.clone(), request.relaunch);
         let Some(discovery) = &self.discovery else {
             return;
         };
@@ -248,12 +568,7 @@ impl App {
                     finished
                 };
                 let request_id = requests::new_request_id();
-                let line = requests::app_launch_line(
-                    &request_id,
-                    apps::PPT_VIDEO_MONITOR,
-                    relaunch,
-                    &local,
-                );
+                let line = requests::app_launch_line(&request_id, &app, relaunch, &local);
                 let mut outcome = match discovery::ask(&targets, &line) {
                     Ok(reply) => Outcome::from_reply(&reply),
                     Err(error) => Outcome::Failed(error),
@@ -350,38 +665,43 @@ impl App {
                     self.start_ipv4_change(incoming);
                 }
             } else if let (Some(incoming), Some(discovery)) = (accepted, &self.discovery)
-                && let Action::AppLaunch { app, relaunch } = &incoming.action
+                && let Action::AppLaunch { app, relaunch, .. } = &incoming.action
             {
-                {
-                    let backend = self.apps.backend.as_ref();
-                    let job = match apps::entry(app) {
-                        _ if self.apps.job.is_some() => None,
-                        Some(entry) if *relaunch => {
-                            Some(Job::relaunch(entry, backend, Instant::now()))
-                        }
-                        Some(entry) => Some(Job::launch(entry, backend)),
-                        None => None,
-                    };
-                    match job {
-                        Some(job) => self.apps.job = Some((job, Some(incoming.id))),
-                        None => discovery.state().inbox.set(
-                            &incoming.id,
-                            Outcome::Failed("busy with another launch".into()),
-                        ),
-                    }
+                // Settings may have changed since the request arrived: check again.
+                let spec = self
+                    .app_specs()
+                    .into_iter()
+                    .find(|s| s.id == *app && s.monitor && s.launchable);
+                let backend = self.apps.backend.as_ref();
+                let job = match spec {
+                    _ if self.apps.job.is_some() => Err("busy with another launch"),
+                    Some(spec) if *relaunch => Ok(Job::relaunch(&spec, backend, Instant::now())),
+                    Some(spec) => Ok(Job::launch(&spec, backend)),
+                    None => Err("that application may no longer be started there"),
+                };
+                match job {
+                    Ok(job) => self.apps.job = Some((job, Some(incoming.id))),
+                    Err(reason) => discovery
+                        .state()
+                        .inbox
+                        .set(&incoming.id, Outcome::Failed(reason.into())),
                 }
             }
         }
 
-        // Local confirmation before closing PowerPoint Video Monitor.
-        if self.apps.confirm_relaunch {
+        // Local confirmation before closing an application.
+        if let Some(spec) = self.apps.confirm_relaunch.clone() {
             let mut answer = None;
-            egui::Window::new("Restart PowerPoint Video Monitor?")
+            egui::Window::new(format!("Restart {}?", spec.name))
+                .id(egui::Id::new("confirm-relaunch"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.label("PowerPoint Video Monitor is running. Close it and start it again?");
+                    ui.label(format!(
+                        "{} is running. Close it and start it again?",
+                        spec.name
+                    ));
                     ui.horizontal(|ui| {
                         if ui.button("Restart").clicked() {
                             answer = Some(true);
@@ -392,10 +712,9 @@ impl App {
                     });
                 });
             if let Some(yes) = answer {
-                self.apps.confirm_relaunch = false;
+                self.apps.confirm_relaunch = None;
                 if yes && self.apps.job.is_none() {
-                    let entry = apps::entry(apps::PPT_VIDEO_MONITOR).expect("in catalog");
-                    let job = Job::relaunch(entry, self.apps.backend.as_ref(), Instant::now());
+                    let job = Job::relaunch(&spec, self.apps.backend.as_ref(), Instant::now());
                     self.apps.job = Some((job, None));
                 }
             }
@@ -406,7 +725,8 @@ impl App {
             && job.phase == Phase::AskTerminate
         {
             let mut answer = None;
-            egui::Window::new("End PowerPoint Video Monitor?")
+            egui::Window::new(format!("End {}?", job.entry.name))
+                .id(egui::Id::new("confirm-terminate"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
@@ -433,17 +753,18 @@ impl App {
         }
 
         // Confirmation before asking another machine.
-        if let Some((id, title, relaunch)) = self.apps.remote_confirm.clone() {
+        if let Some((request, title)) = self.apps.remote_confirm.take() {
             let mut answer = None;
             egui::Window::new("Ask another machine")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.label(if relaunch {
-                        format!("Ask {title} to close and restart PowerPoint Video Monitor?")
+                    let name = &request.name;
+                    ui.label(if request.relaunch {
+                        format!("Ask {title} to close and restart {name}?")
                     } else {
-                        format!("Ask {title} to start PowerPoint Video Monitor?")
+                        format!("Ask {title} to start {name}?")
                     });
                     ui.label(
                         egui::RichText::new("Someone at that computer must accept within 30 s.")
@@ -458,11 +779,10 @@ impl App {
                         }
                     });
                 });
-            if let Some(yes) = answer {
-                self.apps.remote_confirm = None;
-                if yes && self.apps.remote.is_none() {
-                    self.send_remote(&id, title, relaunch);
-                }
+            match answer {
+                Some(true) if self.apps.remote.is_none() => self.send_remote(&request, title),
+                Some(_) => {}
+                None => self.apps.remote_confirm = Some((request, title)),
             }
         }
 
@@ -503,8 +823,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn manage_window_adds_locates_and_removes_applications() {
+        let dir = std::env::temp_dir().join(format!("stage-info-manage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stage-info.json");
+        let config = crate::config::Config {
+            sharing: false,
+            ..crate::config::Config::default()
+        };
+        let mut app = App::new(Ok(config), Some(path.clone()), false);
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| app.manage_window(ctx));
+            assert!(!output.shapes.is_empty());
+        };
+        app.open_manage();
+        frame(&mut app);
+
+        assert!(app.add_app().is_err(), "a name is needed");
+        app.apps.new_app.name = "Millumin".into();
+        app.apps.new_app.process = "Millumin.exe".into();
+        app.add_app().unwrap();
+        assert!(app.apps.new_app.name.is_empty(), "form cleared");
+        assert!(app.set_app_path("vlc", "\"D:\\Tools\\vlc.exe\"").is_ok());
+        assert_eq!(
+            app.config.app_setting("vlc").path.as_deref(),
+            Some("D:\\Tools\\vlc.exe")
+        );
+        app.config.app_setting("zoom").monitor = false;
+        app.applications_changed();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("custom-millumin") && saved.contains("vlc.exe"));
+        let specs = app.app_specs();
+        assert!(specs.iter().any(|s| s.id == "custom-millumin" && s.custom));
+        app.open_manage();
+        frame(&mut app);
+
+        // Clearing a location drops entries that only repeat the defaults.
+        app.set_app_path("vlc", "  ").unwrap();
+        app.applications_changed();
+        assert!(app.config.applications.iter().all(|a| a.id != "vlc"));
+        assert!(app.config.applications.iter().any(|a| a.id == "zoom"));
+
+        // Remote machines only see a launchable list when allowed (and on Windows).
+        app.config.allow_remote_launch = true;
+        let shared = app.shared_snapshot(&crate::model::Snapshot::default());
+        assert_eq!(shared.launchable.is_empty(), !apps::LAUNCH_SUPPORTED);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn job_phases_map_to_requester_outcomes() {
-        let entry = apps::entry(apps::PPT_VIDEO_MONITOR).unwrap();
+        let entry = apps::AppSpec::from_entry(apps::entry(apps::PPT_VIDEO_MONITOR).unwrap());
         let mut job = Job {
             entry,
             phase: Phase::Closing {

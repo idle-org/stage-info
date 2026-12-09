@@ -118,9 +118,11 @@ authentication, so keep sharing off on untrusted networks. See the
 **Show applications.** Each computer reports which applications from a fixed
 catalog of show software are running (PowerPoint, PowerPoint Video Monitor with
 its status check, MPC-HC, VLC, vMix, Companion, OBS, Resolume, ProPresenter,
-pympress, Zoom), on its card and on the Overview. On Windows, PowerPoint Video
-Monitor can be started or restarted, locally or from another machine when that
-machine allows it and someone there accepts. Detection uses a process snapshot
+pympress, Zoom), plus any you add, on its card and on the Overview. **Manage
+applications…** chooses which are watched, which may be started, and where each
+is. On Windows, allowed applications (by default PowerPoint Video Monitor) can
+be started or restarted, locally or from another machine when that machine
+allows it and someone there accepts. Detection uses a process snapshot
 (Windows) or `/proc` (Linux); macOS reports it unavailable. See the
 [manual](manual.md#show-applications).
 

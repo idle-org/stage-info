@@ -1,38 +1,58 @@
-# Stage Info preferences v3
+# Stage Info preferences v4
 
 Optional UTF-8 JSON object, named `stage-info.json` beside the executable, or read
 from the exact `--config PATH` (relative paths resolve against the working directory).
-The canonical [v3 example](examples/stage-info-v3.json), [v2
-example](examples/stage-info-v2.json) and [v1 example](examples/stage-info-v1.json)
+The canonical [v4 example](examples/stage-info-v4.json), [v3
+example](examples/stage-info-v3.json), [v2 example](examples/stage-info-v2.json) and [v1 example](examples/stage-info-v1.json)
 are exercised by Rust tests.
 
 | Field | Type | Meaning/default |
 | --- | --- | --- |
-| `version` | Required integer | `3`; `1` and `2` are migrated (below); any other value is rejected before interpreting fields |
+| `version` | Required integer | `4`; `1`, `2` and `3` are migrated (below); any other value is rejected before interpreting fields |
 | `start_tab` | Optional string enum | `overview` (default), `network`, `displays` or `machines` |
 | `role` | Optional string | Machine role, e.g. `PowerPoint Main`; default empty (not set). At most 48 characters; control characters are removed and surrounding whitespace trimmed |
 | `sharing` | Optional boolean | Announce this computer and find other machines; default `true` |
 | `manual_peers` | Optional array of strings | Machines to check directly: `IP` or `IP:port` (IPv6 with port as `[addr]:port`; port 1–65535); at most 64; default empty |
-| `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 only |
-| `allow_remote_launch` | Optional boolean | Let other machines ask (with consent here) to start or restart PowerPoint Video Monitor; Windows only; default `false`. v3 only |
-| `share_app_titles` | Optional boolean | Share what show applications have open (the followed presentation name); default `false`. v3 only |
-| `allow_remote_network_changes` | Optional boolean | Let other machines ask (with consent here) to change this computer's IPv4 settings; Windows only, and only offered while Stage Info runs as administrator; default `false`. v3 only |
+| `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 and later |
+| `allow_remote_launch` | Optional boolean | Let other machines ask (with consent here) to start or restart the applications allowed to start (`launch`; by default PowerPoint Video Monitor); Windows only; default `false`. v3 and later |
+| `share_app_titles` | Optional boolean | Share what show applications have open (the followed presentation name); default `false`. v3 and later |
+| `allow_remote_network_changes` | Optional boolean | Let other machines ask (with consent here) to change this computer's IPv4 settings; Windows only, and only offered while Stage Info runs as administrator; default `false`. v3 and later |
+| `applications` | Optional array of objects | Show applications to watch and start, and where they are; at most 64; default empty (the catalog's defaults). v4 only; see below |
+
+Each `applications` entry has `id` (required, 1–32 lowercase letters, digits or
+`-`, unique) and optional `monitor` (boolean, default `true`: report it when
+running), `launch` (boolean: offer start/restart; missing keeps the catalog
+default, which is `true` only for `powerpoint-video-monitor`, and `false` for
+added applications) and `path` (the executable's full path, 1–1024 characters
+without control characters; missing means search the usual places; when set,
+only that file is started). An `id` from the catalog (`powerpoint-video-monitor`,
+`powerpoint`, `mpc-hc`, `vlc`, `vmix`, `companion`, `obs`, `resolume`,
+`propresenter`, `pympress`, `zoom`) adjusts that entry and must not carry
+`name`, `process` or `category`. Any other `id` adds an application (the app
+creates `custom-<name>`): `name` (required, 1–64 characters), `process`
+(executable or process name matched case-insensitively, at most 64 characters;
+`.exe` is added on Windows when missing, and Linux matches the first 15 bytes
+without `.exe`; defaults to the file name of `path`, one of the two is
+required) and `category` (`presentation`, `playback`, `show_control`,
+`streaming`, `stage_tools`, `other`; default `other`). Catalog entries that only
+repeat the defaults are not written.
 
 Unknown fields, invalid enum values or entries, an over-long role, malformed JSON
 and missing versions are errors. A missing implicit file means defaults; a missing
 explicit file is an error. Read or validation errors are shown in the GUI, which
 opens with defaults and then never writes that file, so the original can be fixed.
 
-**Migration.** A v2 file has the same fields without `recent_roles`,
+**Migration.** A v3 file has the same fields without `applications` (rejected
+there) and is read as v4 with an empty list. A v2 file has the same fields without `recent_roles`,
 `allow_remote_launch`, `share_app_titles` and `allow_remote_network_changes`
 (rejected there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
 `network`, `displays`) is read as v2 with the new fields at their defaults. It is
-rewritten as v3 only when the user saves a change. v3 files are not readable by
-Stage Info 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
+rewritten as v4 only when the user saves a change. v4 files are not readable by
+Stage Info 0.9.0 and earlier, v3 files not by 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
 an unsupported version.
 
 **Saving.** Setting the role, removing a recent role, switching sharing, and
-adding or removing a manual machine save immediately: pretty-printed v3 JSON with every field, written to
+adding or removing a manual machine, and changes in **Manage applications** save immediately: pretty-printed v4 JSON with every field, written to
 `<name>.json.tmp` and renamed over the file. A failed save leaves the old file in
 place, keeps the change for the session and shows a notice. Tab changes are not
 saved. Serialization preserves field values, but not whitespace, key order or
@@ -62,10 +82,11 @@ Stage Info copies) can share them. Text is UTF-8 JSON.
 ### Versioning and phase
 
 Every message carries `app` (`"stage-info"`) and `protocol`, the **major**
-version (`2`). The identity also carries `minor` (`2` today) and `capabilities`.
+version (`2`). The identity also carries `minor` (`3` today) and `capabilities`.
 Minor 1 added the `applications` section, the `app-launch` capability and the
 `app-launch`/`request-status` requests; minor 2 added adapters' `if_index`, the
-`ipv4-change` capability and the `ipv4-change`/`ipv4-confirm` requests.
+`ipv4-change` capability and the `ipv4-change`/`ipv4-confirm` requests; minor 3
+added the snapshot's `launchable` list.
 
 - A different major is incompatible: the machine is named, with its protocol,
   in the "different Stage Info version" notice and is not interpreted further.
@@ -158,7 +179,8 @@ reads one newline-terminated reply (at most 512 KiB) before the server closes.
   `{"app":"stage-info","protocol":2,"type":"unsupported","request":"<type>"}`,
   never by dropping the connection silently.
 
-The snapshot holds `computer`, `networks`, `displays`, `applications` and `notes`. Each section
+The snapshot holds `computer`, `networks`, `displays`, `applications`, `notes`
+and `launchable`. Each section
 is `{"status":"ok","items":[…]}` or `{"status":"unavailable","reason":"…"}`; a
 missing section means the machine did not report it, and any other `status`
 reads as unavailable ("not understood"), leaving room for a third state.
@@ -176,8 +198,14 @@ Applications (at most 64) carry `id` (catalog id, e.g. `powerpoint-video-monitor
 `stage_tools`, `other`), `instances`, `health` (`answering`, `not_answering` or
 `null` without a health check), `health_detail` (e.g. `answering on :18080`)
 and `title` (what it has open, `null` unless the sender enabled
-`share_app_titles`); text is cut to 64 characters. Only catalog applications are
-ever reported.
+`share_app_titles`); text is cut to 64 characters. Only catalog applications and the
+applications the sender's user added are ever reported; an added application's
+`id` is the sender's own (e.g. `custom-millumin`). `launchable` (minor 3, a
+plain list, at most 64 read) names the applications other machines may ask the
+sender to start, as `{"id":…,"name":…}`; it is empty unless the sender allows
+remote launches (Windows). Missing means none, or a sender before minor 3: a
+sender with the `app-launch` capability and a lower minor offers only
+`powerpoint-video-monitor`.
 
 ### Requests
 
@@ -188,8 +216,8 @@ of the last is refused. Send them only to machines listing the capability.
 
 - `{"type":"app-launch","request_id":…,"application":"powerpoint-video-monitor",
   "action":"launch"|"relaunch","from_name":…,"from_role":…}`. `request_id` is
-  1–32 lowercase letters, digits or `-`. Only launchable catalog entries are
-  accepted (PowerPoint Video Monitor). A relaunch accepted remotely still asks
+  1–32 lowercase letters, digits or `-`. Only an `application` in the target's
+  own `launchable` list is accepted (checked again when someone accepts). A relaunch accepted remotely still asks
   at the target before ending a process that did not close within 10 s.
 - `{"type":"request-status","request_id":…}` polls an outcome; the requester
   polls every second for up to 2 minutes.

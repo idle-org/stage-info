@@ -91,8 +91,13 @@ impl Outcome {
 /// What a request asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Launch, or (when `relaunch`) close and start again, a catalog entry.
-    AppLaunch { app: String, relaunch: bool },
+    /// Launch, or (when `relaunch`) close and start again, an application
+    /// this computer allows (`name` is its name here).
+    AppLaunch {
+        app: String,
+        name: String,
+        relaunch: bool,
+    },
     /// Change the IPv4 settings of the adapter with this index and name.
     Ipv4Change {
         if_index: u32,
@@ -125,8 +130,7 @@ impl Incoming {
     /// The question shown in the consent dialog.
     pub fn question(&self) -> String {
         match &self.action {
-            Action::AppLaunch { app, relaunch } => {
-                let name = crate::platform::apps::entry(app).map_or(app.as_str(), |e| e.name);
+            Action::AppLaunch { name, relaunch, .. } => {
                 if *relaunch {
                     format!(
                         "{} asks to close and restart {name} on this computer.",
@@ -325,13 +329,20 @@ pub fn ipv4_confirm_line(id: &str) -> Vec<u8> {
     wire::request_line("ipv4-confirm", fields)
 }
 
-/// Interpret an `app-launch` request; `None` when it cannot be accepted.
-pub fn parse_app_launch(body: &Value, from: SocketAddr, now: Instant) -> Result<Incoming, String> {
+/// Interpret an `app-launch` request against the applications this computer
+/// lets others start (`allowed`, as it shares them); an error refuses it.
+pub fn parse_app_launch(
+    body: &Value,
+    from: SocketAddr,
+    now: Instant,
+    allowed: &[crate::model::LaunchableApp],
+) -> Result<Incoming, String> {
     let id = request_id(body).ok_or("invalid request id")?;
     let app = text(body, "application");
-    let entry = crate::platform::apps::entry(&app)
-        .filter(|e| e.launchable)
-        .ok_or("that application may not be launched remotely")?;
+    let entry = allowed
+        .iter()
+        .find(|a| a.id == app)
+        .ok_or("that application may not be started from another machine there")?;
     let relaunch = match text(body, "action").as_str() {
         "launch" => false,
         "relaunch" => true,
@@ -341,7 +352,8 @@ pub fn parse_app_launch(body: &Value, from: SocketAddr, now: Instant) -> Result<
     Ok(Incoming {
         id,
         action: Action::AppLaunch {
-            app: entry.id.into(),
+            app: entry.id.clone(),
+            name: entry.name.clone(),
             relaunch,
         },
         from: who,
@@ -401,12 +413,26 @@ mod tests {
         "192.0.2.5:5000".parse().unwrap()
     }
 
+    fn allowed() -> Vec<crate::model::LaunchableApp> {
+        vec![
+            crate::model::LaunchableApp {
+                id: "powerpoint-video-monitor".into(),
+                name: "PowerPoint Video Monitor".into(),
+            },
+            crate::model::LaunchableApp {
+                id: "custom-millumin".into(),
+                name: "Millumin".into(),
+            },
+        ]
+    }
+
     fn request(id: &str, now: Instant) -> Incoming {
         parse_app_launch(
             &json!({"request_id": id, "application": "powerpoint-video-monitor", "action": "relaunch",
                     "from_name": "PC-1", "from_role": "Timer"}),
             from(),
             now,
+            &allowed(),
         )
         .unwrap()
     }
@@ -427,12 +453,35 @@ mod tests {
             json!({"request_id": "BAD ID", "application": "powerpoint-video-monitor", "action": "launch"}),
             json!({"application": "powerpoint-video-monitor", "action": "launch"}),
         ] {
-            assert!(parse_app_launch(&bad, from(), now).is_err(), "{bad}");
+            assert!(
+                parse_app_launch(&bad, from(), now, &allowed()).is_err(),
+                "{bad}"
+            );
         }
+        // Applications the user added are accepted when this computer allows them.
+        let custom = parse_app_launch(
+            &json!({"request_id": "r3", "application": "custom-millumin", "action": "launch"}),
+            from(),
+            now,
+            &allowed(),
+        )
+        .unwrap();
+        assert!(custom.question().contains("start Millumin"));
+        // Nothing is accepted when this computer shares no launchable list.
+        assert!(
+            parse_app_launch(
+                &json!({"request_id": "r4", "application": "powerpoint-video-monitor", "action": "launch"}),
+                from(),
+                now,
+                &[],
+            )
+            .is_err()
+        );
         let anonymous = parse_app_launch(
             &json!({"request_id": "r2", "application": "powerpoint-video-monitor", "action": "launch"}),
             from(),
             now,
+            &allowed(),
         )
         .unwrap();
         assert!(
@@ -583,7 +632,7 @@ mod tests {
             panic!("request line");
         };
         assert_eq!(kind, "app-launch");
-        assert!(parse_app_launch(&body, from(), Instant::now()).is_ok());
+        assert!(parse_app_launch(&body, from(), Instant::now(), &allowed()).is_ok());
         let poll = status_query_line("r1");
         assert!(wire::parse_request(poll.trim_ascii_end()).is_ok());
         let a = new_request_id();

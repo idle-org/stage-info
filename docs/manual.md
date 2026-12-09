@@ -113,18 +113,37 @@ The Overview tab shows the same list for this computer, with what each has open:
 
 ![Show applications on the Overview](images/09-show-applications.png)
 
-On Windows, **Start PowerPoint Video Monitor** finds it, in this order: beside
+**Manage applications…** (under the list) chooses what Stage Info watches and
+starts:
+
+- **Watch**: untick to hide an application, here and on other machines.
+- **Start**: tick to offer **Start …** and **Restart …** for it (Windows). By
+  default only PowerPoint Video Monitor has it.
+- **Location**: where its program is, for example
+  `D:\Show\powerpoint-video-monitor.exe`. Leave it empty to let Stage Info
+  search (below). **Find** searches now and **Use** saves what it found. A
+  location that does not exist is shown in amber; then nothing else is searched.
+- **Add an application**: a name, the executable (for example `Millumin.exe`,
+  or leave it empty and give the location), an optional location and its kind.
+  Added applications can be removed again.
+
+Changes are saved at once in `stage-info.json`.
+
+On Windows, **Start PowerPoint Video Monitor** (or any application allowed to
+start, without a location) finds it, in this order: beside
 Stage Info (or in a sibling `powerpoint-video-monitor` folder), in the usual
 program folders, where Config Central installs it
 (`%LOCALAPPDATA%\ConfigCentral\apps\…\powerpoint-video-monitor`, the version it
 marks current), and otherwise in your Downloads, Documents and Desktop folders
 (also their OneDrive copies), up to three folders deep, newest copy first. **Restart PowerPoint Video
 Monitor…** asks first, asks it to close, waits 10 s, and only ends it after a
-second confirmation. Stage Info never closes PowerPoint, vMix or anything else.
+second confirmation. Stage Info never closes PowerPoint, vMix or anything else
+unless you allowed it to start that application.
 
-To let the crew restart it from another computer, tick **Let other machines ask
-to start or restart PowerPoint Video Monitor here** on that computer (off by
-default). Its card then offers **Restart PPT Video Monitor…**; the request shows
+To let the crew start or restart them from another computer, tick **Let other
+machines ask to start or restart these applications here** on that computer
+(off by default). Its card then offers **Start …** or **Restart …** for each
+application allowed to start there; the request shows
 a dialog on that computer, and nothing happens unless someone there clicks
 **Accept** within 30 s. The requesting window follows each step. Open
 presentation names are only shared when **Share open presentation names with

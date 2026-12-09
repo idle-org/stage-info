@@ -51,15 +51,15 @@ fn main() -> ExitCode {
     let args = Args::parse();
 
     if args.print {
+        let config = config_location(&args)
+            .and_then(|path| Config::load(&path, args.config.is_some()).ok())
+            .unwrap_or_default();
         let snapshot = if args.demo {
             model::demo()
         } else {
-            platform::collect()
+            platform::collect_with(&platform::apps::specs(&config.applications))
         };
-        let role = config_location(&args)
-            .and_then(|path| Config::load(&path, args.config.is_some()).ok())
-            .map(|config| config.role)
-            .unwrap_or_default();
+        let role = config.role;
         print!("{}", report::text(&snapshot, &role, args.demo));
         return if snapshot.networks.is_err() && snapshot.displays.is_err() {
             ExitCode::FAILURE

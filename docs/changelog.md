@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Manage show applications.** **Manage applications…** under the Overview's
+  list chooses which applications are watched, which may be started and
+  restarted (Windows; by default only PowerPoint Video Monitor), and where each
+  program is (**Find** and **Use** fill it in). Your own software can be added
+  by name, executable and location, and is reported like catalog entries.
+  Machine cards offer **Start …**/**Restart …** for every application the other
+  computer allows. Preferences v4 add `applications` (v3 files migrate);
+  protocol 2 minor 3 adds the snapshot's `launchable` list, and older machines
+  with remote launch still get PowerPoint Video Monitor. Tested on Linux (the
+  settings, search, request checks and a loopback request); starting other
+  applications not yet on Windows hardware.
 - **Match signal to desktop replaces Match desktop to signal (Windows).** The
   button under a scaled output now makes the output send the desktop's own size
   (identity scaling, with a target mode Windows picks, through

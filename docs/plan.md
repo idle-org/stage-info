@@ -17,13 +17,18 @@ ports, broadcast, direct TCP) and unauthenticated. It is read-only except for
 the consent-gated requests below.
 
 **Show applications** (built from [tasks/show-applications.md](tasks/show-applications.md)):
-a fixed, versioned catalog of show software in `platform/apps.rs`, reported
-read-only as presence, instance count and, for PowerPoint Video Monitor, its
-`/status` health. Not a task manager: no full process list, graphs or killing.
-Only PowerPoint Video Monitor may be launched or relaunched (owner's decision),
-Windows only: relaunch asks, sends `WM_CLOSE`, waits 10 s, and ends the process
+a fixed, versioned catalog of show software in `platform/apps.rs`, plus the
+applications the user adds in **Manage applications** (preferences
+`applications`: name, executable, optional location), reported read-only as
+presence, instance count and, for PowerPoint Video Monitor, its `/status`
+health. The user chooses which are watched. Not a task manager: no full
+process list, graphs or killing; nothing outside that list is shown, started or
+closed. By default only PowerPoint Video Monitor may be launched or relaunched;
+the owner extended this so the user may allow any listed application, and set
+where each is (Windows only). Relaunch asks, sends `WM_CLOSE`, waits 10 s, and ends the process
 only after a second confirmation; status-only entries are never closed. Other
-machines may request it only when the target's off-by-default setting is on,
+machines may request only the applications the target allows to start (it
+shares that list, protocol 2 minor 3), only when the target's off-by-default setting is on,
 and only after **local consent** on the target (30 s dialog, one request at a
 time, 5 s rate limit), because discovery has no authentication. Open file names
 (the followed presentation) are shared only with the opt-in setting. The

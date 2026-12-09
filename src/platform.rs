@@ -18,10 +18,16 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
-/// Read everything once. Blocking: call it off the UI thread.
+/// Read everything once with the catalog's default applications. Blocking:
+/// call it off the UI thread.
 pub fn collect() -> Snapshot {
+    collect_with(&apps::default_specs())
+}
+
+/// Read everything once, monitoring `specs` (see [`apps::specs`]). Blocking.
+pub fn collect_with(specs: &[apps::AppSpec]) -> Snapshot {
     let mut snapshot = collect_system();
-    snapshot.applications = apps::collect();
+    snapshot.applications = apps::collect(specs);
     snapshot
 }
 
@@ -49,6 +55,7 @@ fn collect_system() -> Snapshot {
             )),
             applications: Ok(Vec::new()),
             notes: Vec::new(),
+            launchable: Vec::new(),
         }
     }
     #[cfg(not(any(windows, unix)))]
@@ -63,6 +70,7 @@ fn collect_system() -> Snapshot {
             displays: Err(missing.clone()),
             applications: Err(missing),
             notes: Vec::new(),
+            launchable: Vec::new(),
         }
     }
 }

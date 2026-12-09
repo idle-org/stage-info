@@ -53,8 +53,8 @@ struct Summary {
     notes: Vec<String>,
     /// Running show applications: chip text, and whether its health check fails.
     apps: Vec<(String, bool)>,
-    /// PowerPoint Video Monitor is running there.
-    ppt_video_running: bool,
+    /// Applications that machine lets others start: id, name, running now.
+    launchable: Vec<(String, String, bool)>,
 }
 
 fn summarize(snapshot: &Snapshot) -> Summary {
@@ -98,8 +98,22 @@ fn summarize(snapshot: &Snapshot) -> Summary {
         }
         Err(error) => summary.notes.push(format!("Displays unavailable: {error}")),
     }
+    let running = |id: &str| snapshot.applications().iter().any(|a| a.id == id);
+    summary.launchable = snapshot
+        .launchable
+        .iter()
+        .filter(|a| !a.id.is_empty())
+        .take(apps::MAX_APPS)
+        .map(|a| {
+            let name = if a.name.trim().is_empty() {
+                &a.id
+            } else {
+                &a.name
+            };
+            (a.id.clone(), name.clone(), running(&a.id))
+        })
+        .collect();
     for app in snapshot.applications() {
-        summary.ppt_video_running |= app.id == apps::PPT_VIDEO_MONITOR;
         let text = match (&app.health, &app.health_detail) {
             (Some(AppHealth::Answering), _) => format!("{} ✔", app.label()),
             (Some(AppHealth::NotAnswering), Some(detail)) => {
@@ -113,11 +127,32 @@ fn summarize(snapshot: &Snapshot) -> Summary {
 }
 
 impl Row {
-    /// `Some(relaunch)` when PowerPoint Video Monitor may be started or
-    /// restarted there: online, and remote launch enabled on that machine.
-    fn remote_launch(&self) -> Option<bool> {
-        (self.status == PeerStatus::Online && self.identity.offers(requests::APP_LAUNCH))
-            .then(|| self.summary.as_ref().is_some_and(|s| s.ppt_video_running))
+    /// Applications that may be started or restarted there (id, name,
+    /// running): online, and remote launch enabled on that machine. Machines
+    /// before protocol 2 minor 3 do not list them; they offer only
+    /// PowerPoint Video Monitor.
+    fn remote_apps(&self) -> Vec<(String, String, bool)> {
+        if self.status != PeerStatus::Online || !self.identity.offers(requests::APP_LAUNCH) {
+            return Vec::new();
+        }
+        let Some(summary) = &self.summary else {
+            return Vec::new();
+        };
+        if !summary.launchable.is_empty() {
+            return summary.launchable.clone();
+        }
+        if self.identity.minor < 3 {
+            let running = summary
+                .apps
+                .iter()
+                .any(|(text, _)| text.starts_with("PowerPoint Video Monitor"));
+            return vec![(
+                apps::PPT_VIDEO_MONITOR.to_string(),
+                "PowerPoint Video Monitor".to_string(),
+                running,
+            )];
+        }
+        Vec::new()
     }
 
     pub(super) fn title(&self) -> &str {
@@ -750,18 +785,23 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
             }
             ui.horizontal(|ui| {
                 let details = ui.button("Details").clicked();
-                if let Some(relaunch) = row.remote_launch() {
+                for (app, name, relaunch) in row.remote_apps() {
                     let label = if relaunch {
-                        "Restart PPT Video Monitor…"
+                        format!("Restart {name}…")
                     } else {
-                        "Start PPT Video Monitor…"
+                        format!("Start {name}…")
                     };
                     if ui
                         .button(label)
                         .on_hover_text("Asks that computer; someone there must accept")
                         .clicked()
                     {
-                        actions.remote_launch = Some((row.id.clone(), relaunch));
+                        actions.remote_launch = Some(super::RemoteLaunch {
+                            machine: row.id.clone(),
+                            app,
+                            name,
+                            relaunch,
+                        });
                     }
                 }
                 if row.can_change_ip

@@ -141,6 +141,7 @@ fn text_summary_lists_every_section_and_labels_demo() {
         displays: Ok(vec![]),
         applications: Err("not detected".into()),
         notes: vec!["a note".into()],
+        launchable: vec![],
     };
     let text = report::text(&failed, "", false);
     assert!(!text.contains("Role:"));
@@ -195,7 +196,7 @@ fn versioned_config_contract() {
     let example = include_str!("../docs/interfaces/examples/stage-info-v1.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.start_tab, Tab::Overview);
-    assert_eq!(config.version, 3);
+    assert_eq!(config.version, 4);
     assert_eq!(config.role, "");
     assert!(config.sharing);
     assert!(config.manual_peers.is_empty());
@@ -205,7 +206,7 @@ fn versioned_config_contract() {
     let config = Config::parse(example).unwrap();
     assert_eq!(
         (config.version, config.role.as_str()),
-        (3, "PowerPoint Main")
+        (4, "PowerPoint Main")
     );
     assert!(config.recent_roles.is_empty());
     assert!(Config::parse(r#"{"version":2,"recent_roles":["A"]}"#).is_err());
@@ -219,10 +220,40 @@ fn versioned_config_contract() {
         Config::parse(&serde_json::to_string(&config).unwrap()).unwrap(),
         config
     );
+    // v3 files migrate unchanged, without applications.
+    assert!(config.applications.is_empty());
+    assert!(Config::parse(r#"{"version":3,"applications":[]}"#).is_err());
+    assert!(Config::parse(r#"{"version":2,"applications":[]}"#).is_err());
+
+    let example = include_str!("../docs/interfaces/examples/stage-info-v4.json");
+    let config = Config::parse(example).unwrap();
+    assert_eq!(config.applications.len(), 4);
+    assert!(config.allow_remote_launch);
+    let specs = stage_info::platform::apps::specs(&config.applications);
+    let find = |id: &str| specs.iter().find(|s| s.id == id).unwrap();
+    assert!(!find("zoom").monitor);
+    assert!(find("vlc").launchable);
+    assert_eq!(find("custom-millumin").name, "Millumin");
+    assert_eq!(find("custom-millumin").windows, ["Millumin.exe"]);
+    assert_eq!(
+        Config::parse(&serde_json::to_string(&config).unwrap()).unwrap(),
+        config
+    );
+    for invalid in [
+        r#"{"version":4,"applications":[{"id":"Bad Id"}]}"#,
+        r#"{"version":4,"applications":[{"id":"vlc","name":"Renamed"}]}"#,
+        r#"{"version":4,"applications":[{"id":"custom-x","process":"x.exe"}]}"#,
+        r#"{"version":4,"applications":[{"id":"custom-x","name":"X"}]}"#,
+        r#"{"version":4,"applications":[{"id":"vlc"},{"id":"vlc"}]}"#,
+        r#"{"version":4,"applications":[{"id":"vlc","typo":true}]}"#,
+        r#"{"version":4,"applications":[{"id":"vlc","path":""}]}"#,
+    ] {
+        assert!(Config::parse(invalid).is_err(), "{invalid}");
+    }
     assert!(
-        Config::parse(r#"{"version":4,"new_field":true}"#)
+        Config::parse(r#"{"version":5,"new_field":true}"#)
             .unwrap_err()
-            .contains("Unsupported config version 4")
+            .contains("Unsupported config version 5")
     );
     assert_eq!(
         Config::parse(r#"{"version":2,"role":"  Timer \t"}"#)
@@ -287,7 +318,7 @@ fn versioned_config_contract() {
 }
 
 #[test]
-fn explicit_saves_write_version_3_and_replace_atomically() {
+fn explicit_saves_write_version_4_and_replace_atomically() {
     let dir = std::env::temp_dir().join(format!("stage-info-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("stage-info.json");
@@ -297,7 +328,7 @@ fn explicit_saves_write_version_3_and_replace_atomically() {
     config.manual_peers.push("10.0.0.9".into());
     config.save(&path).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("\"version\": 3") && saved.contains("PC Video 1"));
+    assert!(saved.contains("\"version\": 4") && saved.contains("PC Video 1"));
     let reloaded = Config::load(&path, true).unwrap();
     assert_eq!(reloaded.start_tab, Tab::Displays);
     assert_eq!(reloaded, config);

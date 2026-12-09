@@ -279,7 +279,12 @@ fn answer(
                 let refused = Outcome::Refused("remote launch is turned off there".into());
                 return requests::status_line(&id, &refused);
             }
-            let outcome = match requests::parse_app_launch(body, from, Instant::now()) {
+            let allowed = state
+                .local_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.launchable.clone())
+                .unwrap_or_default();
+            let outcome = match requests::parse_app_launch(body, from, Instant::now(), &allowed) {
                 Ok(incoming) => state.inbox.receive(incoming, Instant::now()),
                 Err(reason) => Outcome::Refused(reason),
             };

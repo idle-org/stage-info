@@ -25,6 +25,7 @@ pub fn collect() -> Snapshot {
         }),
         applications: Ok(Vec::new()),
         notes: Vec::new(),
+        launchable: Vec::new(),
     }
 }
 

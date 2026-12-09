@@ -33,9 +33,10 @@ for users unless a task says otherwise. See `docs/plan.md`.
 - Optional `src/discovery/` finds other copies (mDNS on two ports, broadcast,
   TCP, manual IPs); keep every channel isolated so failures stay visible and
   never affect local readings, and never share demo data.
-- Show applications come from the fixed catalog in `src/platform/apps.rs` only;
-  only PowerPoint Video Monitor may be launched/relaunched (Windows), never
-  ending a process without a second confirmation. Its HTTP status interface is
+- Show applications come from the fixed catalog in `src/platform/apps.rs` and
+  the user's own list (preferences `applications`) only; only entries the user
+  allows may be launched/relaunched (by default PowerPoint Video Monitor;
+  Windows), never ending a process without a second confirmation. Its HTTP status interface is
   owned and documented by `beffroi-tools`
   (`docs/interfaces/powerpoint-video-status.md` there); link to it, do not copy it.
 - Anything another machine asks goes through `src/discovery/requests.rs`:

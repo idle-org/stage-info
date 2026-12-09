@@ -48,6 +48,7 @@ pub fn collect() -> Snapshot {
         displays: active_displays(),
         applications: Ok(Vec::new()),
         notes: Vec::new(),
+        launchable: Vec::new(),
     }
 }
 

@@ -5,7 +5,7 @@
   "app": "stage-info",
   "capabilities": [],
   "id": "3f9a1c0d5e7b2a41",
-  "minor": 2,
+  "minor": 3,
   "name": "EXAMPLE-PLAYBACK-1",
   "os": "windows",
   "port": 47474,
@@ -131,6 +131,12 @@
       ],
       "status": "ok"
     },
+    "launchable": [
+      {
+        "id": "powerpoint-video-monitor",
+        "name": "PowerPoint Video Monitor"
+      }
+    ],
     "networks": {
       "items": [
         {

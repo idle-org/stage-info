@@ -47,6 +47,14 @@ struct Pending {
     receiver: Receiver<Snapshot>,
 }
 
+/// A request to start or restart an application on another machine.
+struct RemoteLaunch {
+    machine: String,
+    app: String,
+    name: String,
+    relaunch: bool,
+}
+
 /// Anything the user asked for during this frame, applied after rendering.
 #[derive(Default)]
 struct Actions {
@@ -57,7 +65,7 @@ struct Actions {
     remove_manual: Option<String>,
     match_display: Option<display_match::MatchRequest>,
     /// Ask a machine to start (`false`) or restart (`true`) PowerPoint Video Monitor.
-    remote_launch: Option<(String, bool)>,
+    remote_launch: Option<RemoteLaunch>,
     /// Open the "Change IP address" form for this machine.
     change_ip: Option<String>,
 }
@@ -241,10 +249,11 @@ impl App {
             return;
         }
         let (sender, receiver) = mpsc::channel();
+        let specs = self.app_specs();
         let spawned = std::thread::Builder::new()
             .name("stage-info-collect".into())
             .spawn(move || {
-                let _ = sender.send(platform::collect());
+                let _ = sender.send(platform::collect_with(&specs));
             });
         match spawned {
             Ok(_) => {
@@ -265,6 +274,7 @@ impl App {
             displays: Err(error.clone()),
             applications: Err(error),
             notes: Vec::new(),
+            launchable: Vec::new(),
         };
         self.updated = Some(Instant::now());
     }
@@ -411,10 +421,11 @@ impl App {
         }
         self.poll_match(ctx);
         self.match_dialog(ctx);
-        if let Some((id, relaunch)) = actions.remote_launch.take() {
-            self.request_remote_launch(id, relaunch);
+        if let Some(request) = actions.remote_launch.take() {
+            self.request_remote_launch(request);
         }
         self.applications_frame(ctx);
+        self.manage_window(ctx);
         if let Some(id) = actions.change_ip.take() {
             self.open_change_form(&id);
         }
@@ -1747,6 +1758,7 @@ mod tests {
             displays: Ok(displays),
             applications: Ok(model::demo().applications.unwrap()),
             notes: vec!["A platform note".into()],
+            launchable: Vec::new(),
         });
         render_every_tab(&mut app);
     }
@@ -1759,6 +1771,7 @@ mod tests {
             displays: Ok(vec![]),
             applications: Err("not detected".into()),
             notes: vec![],
+            launchable: Vec::new(),
         });
         render_every_tab(&mut app);
         app.snapshot.networks = Ok(vec![]);

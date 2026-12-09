@@ -5,13 +5,19 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-pub const CURRENT_VERSION: u32 = 3;
+pub const CURRENT_VERSION: u32 = 4;
 /// Longest machine role, in characters.
 pub const ROLE_MAX_CHARS: usize = 48;
 /// Most manually added machines kept in the file.
 pub const MANUAL_PEERS_MAX: usize = 64;
 /// Most previous roles remembered for this computer.
 pub const RECENT_ROLES_MAX: usize = 12;
+/// Most entries in `applications`.
+pub const APPS_MAX: usize = 64;
+/// Longest application name, executable name or id, in characters.
+pub const APP_TEXT_MAX: usize = 64;
+/// Longest application location, in characters.
+pub const APP_PATH_MAX: usize = 1024;
 /// Common roles offered as one-click suggestions when editing the role.
 pub const PRESET_ROLES: &[&str] = &[
     "PowerPoint Main",
@@ -44,6 +50,132 @@ fn default_true() -> bool {
     true
 }
 
+/// One entry of `applications`: settings for a catalog application (its id),
+/// or an application the user adds (any other id, with `name` and `process`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppSetting {
+    /// Catalog id (e.g. `vlc`) or the user's own id (e.g. `custom-millumin`).
+    pub id: String,
+    /// Report it when running. `false` hides a catalog application.
+    #[serde(default = "default_true")]
+    pub monitor: bool,
+    /// Offer to start and restart it. `None` keeps the catalog default
+    /// (only PowerPoint Video Monitor); added applications default to off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<bool>,
+    /// Where its executable is; `None` means search the usual places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Name to show. Added applications only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Executable or process name to look for, e.g. `Millumin.exe`. Added
+    /// applications only; defaults to the file name of `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+    /// Kind of software (`presentation`, `playback`, `show_control`,
+    /// `streaming`, `stage_tools`, `other`). Added applications only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<crate::model::AppCategory>,
+}
+
+/// Application ids: 1–32 lowercase ASCII letters, digits or `-`.
+pub fn is_app_id(id: &str) -> bool {
+    (1..=32).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// An id for an added application from its name: `custom-` and a slug, made
+/// unique against `taken`.
+pub fn custom_app_id(name: &str, taken: &[&str]) -> String {
+    let mut slug = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_end_matches('-').chars().take(20).collect();
+    let base = format!(
+        "custom-{}",
+        if slug.is_empty() {
+            "app"
+        } else {
+            slug.trim_end_matches('-')
+        }
+    );
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken.contains(&id.as_str()) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+impl AppSetting {
+    /// Check one entry; `catalog` says whether its id is a catalog id.
+    pub fn validate(&self, catalog: bool) -> Result<(), String> {
+        let id = &self.id;
+        if !is_app_id(id) {
+            return Err(format!(
+                "applications id {id:?} must be 1-32 lowercase letters, digits or -"
+            ));
+        }
+        let text_ok = |t: &Option<String>, max: usize| {
+            t.as_ref().is_none_or(|t| {
+                !t.trim().is_empty() && t.chars().count() <= max && !t.chars().any(char::is_control)
+            })
+        };
+        if !text_ok(&self.path, APP_PATH_MAX) {
+            return Err(format!("applications {id}: invalid path"));
+        }
+        if catalog {
+            if self.name.is_some() || self.process.is_some() || self.category.is_some() {
+                return Err(format!(
+                    "applications {id}: name, process and category are fixed for catalog applications"
+                ));
+            }
+            return Ok(());
+        }
+        if self.name.as_ref().is_none_or(|n| n.trim().is_empty()) {
+            return Err(format!(
+                "applications {id}: an added application needs a name"
+            ));
+        }
+        if !text_ok(&self.name, APP_TEXT_MAX) || !text_ok(&self.process, APP_TEXT_MAX) {
+            return Err(format!(
+                "applications {id}: name or process is too long or invalid"
+            ));
+        }
+        if self.process_name().is_none() {
+            return Err(format!(
+                "applications {id}: an added application needs a process or a path"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Executable name to look for: `process`, else the file name of `path`.
+    pub fn process_name(&self) -> Option<String> {
+        if let Some(process) = self
+            .process
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            return Some(process.to_string());
+        }
+        let path = self.path.as_deref()?.trim();
+        let name = path.rsplit(['/', '\\']).next()?.trim();
+        (!name.is_empty()).then(|| name.to_string())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -73,6 +205,9 @@ pub struct Config {
     /// IPv4 settings. Windows only, needs Stage Info run as administrator.
     #[serde(default)]
     pub allow_remote_network_changes: bool,
+    /// Which show applications to monitor, start, and where they are.
+    #[serde(default)]
+    pub applications: Vec<AppSetting>,
 }
 
 #[derive(Deserialize)]
@@ -96,6 +231,7 @@ impl Default for Config {
             allow_remote_launch: false,
             share_app_titles: false,
             allow_remote_network_changes: false,
+            applications: Vec::new(),
         }
     }
 }
@@ -131,6 +267,9 @@ impl Config {
             }
             Some(2) => {
                 // v2 → v3 migration: identical fields, without recent roles.
+                if value.get("applications").is_some() {
+                    return Err("applications needs config version 4".into());
+                }
                 for field in [
                     "recent_roles",
                     "allow_remote_launch",
@@ -143,7 +282,14 @@ impl Config {
                 }
                 serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?
             }
-            Some(3) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
+            Some(3) => {
+                // v3 → v4 migration: the same fields, without applications.
+                if value.get("applications").is_some() {
+                    return Err("applications needs config version 4".into());
+                }
+                serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?
+            }
+            Some(4) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
             Some(version) => {
                 return Err(format!(
                     "Unsupported config version {version}; expected 1 to {CURRENT_VERSION}"
@@ -167,6 +313,15 @@ impl Config {
         for role in &config.recent_roles {
             if role.chars().count() > ROLE_MAX_CHARS {
                 return Err(format!("recent_roles entry {role:?} is too long"));
+            }
+        }
+        if config.applications.len() > APPS_MAX {
+            return Err(format!("more than {APPS_MAX} applications"));
+        }
+        for (index, app) in config.applications.iter().enumerate() {
+            app.validate(crate::platform::apps::entry(&app.id).is_some())?;
+            if config.applications[..index].iter().any(|a| a.id == app.id) {
+                return Err(format!("applications {} is listed twice", app.id));
             }
         }
         config.role = clean_role(&config.role);
@@ -195,6 +350,32 @@ impl Config {
             .retain(|r| !r.eq_ignore_ascii_case(role.trim()));
     }
 
+    /// The settings entry for an application, created when missing.
+    pub fn app_setting(&mut self, id: &str) -> &mut AppSetting {
+        let index = match self.applications.iter().position(|a| a.id == id) {
+            Some(index) => index,
+            None => {
+                self.applications.push(AppSetting {
+                    id: id.to_string(),
+                    monitor: true,
+                    ..AppSetting::default()
+                });
+                self.applications.len() - 1
+            }
+        };
+        &mut self.applications[index]
+    }
+
+    /// Drop catalog entries that only repeat the defaults.
+    pub fn tidy_applications(&mut self) {
+        self.applications.retain(|a| {
+            crate::platform::apps::entry(&a.id).is_none()
+                || !a.monitor
+                || a.launch.is_some()
+                || a.path.is_some()
+        });
+    }
+
     /// Missing implicit config uses defaults; an explicitly selected file must exist.
     pub fn load(path: &Path, explicit: bool) -> Result<Self, String> {
         match fs::read_to_string(path) {
@@ -204,7 +385,7 @@ impl Config {
         }
     }
 
-    /// Write the whole file as version 2: a temporary file is renamed over the
+    /// Write the whole file as the current version: a temporary file is renamed over the
     /// old one so a failed write never leaves half a file behind.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let mut config = self.clone();

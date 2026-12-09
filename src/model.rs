@@ -561,6 +561,17 @@ impl RunningApp {
     }
 }
 
+/// An application another machine may ask this one to start or restart
+/// (still with consent there).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchableApp {
+    /// Catalog id or the target's own id, e.g. `custom-millumin`.
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
+    pub id: String,
+    #[serde(default, deserialize_with = "crate::tolerant::text")]
+    pub name: String,
+}
+
 /// A collected section, or a reason it is unavailable. Never an empty success.
 pub type Section<T> = Result<T, String>;
 
@@ -588,6 +599,10 @@ pub struct Snapshot {
     /// Platform limitations worth explaining that are not errors.
     #[serde(default, deserialize_with = "crate::tolerant::texts")]
     pub notes: Vec<String>,
+    /// Applications other machines may ask to start here; empty unless the
+    /// sender allows remote launches. Missing before protocol 2 minor 3.
+    #[serde(default, deserialize_with = "crate::tolerant::list")]
+    pub launchable: Vec<LaunchableApp>,
 }
 
 impl Default for Snapshot {
@@ -598,6 +613,7 @@ impl Default for Snapshot {
             displays: Ok(Vec::new()),
             applications: Ok(Vec::new()),
             notes: Vec::new(),
+            launchable: Vec::new(),
         }
     }
 }
@@ -770,5 +786,9 @@ pub fn demo() -> Snapshot {
             },
         ]),
         notes: vec![],
+        launchable: vec![LaunchableApp {
+            id: "powerpoint-video-monitor".into(),
+            name: "PowerPoint Video Monitor".into(),
+        }],
     }
 }

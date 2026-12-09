@@ -1,11 +1,16 @@
-//! Show applications: a fixed catalog, detection by process name, health
-//! checks, and launching or relaunching the few launchable entries.
+//! Show applications: a fixed catalog plus the applications the user adds,
+//! detection by process name, health checks, and launching or relaunching the
+//! entries the user allows (only PowerPoint Video Monitor by default).
 //!
-//! This is not a task manager. Only catalog entries are ever reported; nothing
-//! outside the catalog is shown, closed or started. Native process listing,
+//! This is not a task manager. Only catalog entries and the user's own list
+//! (preferences `applications`) are ever reported; nothing else is shown,
+//! closed or started. Native process listing,
 //! starting and closing sit behind [`Backend`], so the relaunch state machine
 //! ([`Job`]) is tested with a fake on every host.
-use crate::model::{AppCategory, AppHealth, RunningApp, Section};
+use crate::{
+    config::AppSetting,
+    model::{AppCategory, AppHealth, LaunchableApp, RunningApp, Section},
+};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream},
@@ -174,21 +179,128 @@ pub fn entry(id: &str) -> Option<&'static CatalogEntry> {
     CATALOG.iter().find(|e| e.id == id)
 }
 
-/// Count catalog applications in a list of process names (case-insensitive,
-/// Windows names with their `.exe`). Unknown processes are ignored.
-pub fn classify(processes: &[String], windows: bool) -> Vec<RunningApp> {
-    CATALOG
+/// A show application as this computer handles it: a catalog entry with the
+/// user's settings applied, or an application the user added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppSpec {
+    pub id: String,
+    pub name: String,
+    pub category: AppCategory,
+    /// Windows executable names, matched case-insensitively.
+    pub windows: Vec<String>,
+    /// Linux process names (`comm`, at most 15 bytes).
+    pub linux: Vec<String>,
+    pub health: Option<HealthCheck>,
+    /// Reported when running.
+    pub monitor: bool,
+    /// Offered to start and restart (locally, and remotely with consent).
+    pub launchable: bool,
+    /// Where the user says the executable is; `None` means search.
+    pub path: Option<PathBuf>,
+    /// Added by the user rather than from the catalog.
+    pub custom: bool,
+}
+
+impl AppSpec {
+    /// A catalog entry with its defaults.
+    pub fn from_entry(entry: &CatalogEntry) -> Self {
+        Self {
+            id: entry.id.into(),
+            name: entry.name.into(),
+            category: entry.category,
+            windows: entry.windows.iter().map(|n| (*n).to_string()).collect(),
+            linux: entry.linux.iter().map(|n| (*n).to_string()).collect(),
+            health: entry.health,
+            monitor: true,
+            launchable: entry.launchable,
+            path: None,
+            custom: false,
+        }
+    }
+
+    /// An application the user added; `None` when it lacks a name or process.
+    pub fn from_setting(setting: &AppSetting) -> Option<Self> {
+        let process = setting.process_name()?;
+        let stem = process
+            .strip_suffix(".exe")
+            .or_else(|| process.strip_suffix(".EXE"))
+            .unwrap_or(&process)
+            .to_string();
+        let windows = if process.to_ascii_lowercase().ends_with(".exe") {
+            process.clone()
+        } else {
+            format!("{process}.exe")
+        };
+        // Linux keeps the first 15 bytes of a process name in `comm`.
+        let mut linux = stem;
+        while linux.len() > 15 {
+            linux.pop();
+        }
+        Some(Self {
+            id: setting.id.clone(),
+            name: setting.name.clone()?.trim().to_string(),
+            category: setting.category.unwrap_or_default(),
+            windows: vec![windows],
+            linux: vec![linux],
+            health: None,
+            monitor: setting.monitor,
+            launchable: setting.launch.unwrap_or(false),
+            path: setting.path.as_deref().map(PathBuf::from),
+            custom: true,
+        })
+    }
+
+    /// Executable name used to search for it on Windows.
+    pub fn executable(&self) -> Option<&str> {
+        self.windows.first().map(String::as_str)
+    }
+}
+
+/// Every application this computer knows: the catalog with the user's
+/// settings applied, then the user's own applications, in that order.
+pub fn specs(settings: &[AppSetting]) -> Vec<AppSpec> {
+    let mut out: Vec<AppSpec> = CATALOG
         .iter()
-        .filter_map(|entry| {
-            let names = if windows { entry.windows } else { entry.linux };
+        .map(|entry| {
+            let mut spec = AppSpec::from_entry(entry);
+            if let Some(setting) = settings.iter().find(|s| s.id == entry.id) {
+                spec.monitor = setting.monitor;
+                spec.launchable = setting.launch.unwrap_or(entry.launchable);
+                spec.path = setting.path.as_deref().map(PathBuf::from);
+            }
+            spec
+        })
+        .collect();
+    out.extend(
+        settings
+            .iter()
+            .filter(|s| entry(&s.id).is_none())
+            .filter_map(AppSpec::from_setting),
+    );
+    out
+}
+
+/// The catalog with its defaults.
+pub fn default_specs() -> Vec<AppSpec> {
+    specs(&[])
+}
+
+/// Count monitored applications in a list of process names (case-insensitive,
+/// Windows names with their `.exe`). Unknown processes are ignored.
+pub fn classify(processes: &[String], windows: bool, specs: &[AppSpec]) -> Vec<RunningApp> {
+    specs
+        .iter()
+        .filter(|spec| spec.monitor)
+        .filter_map(|spec| {
+            let names = if windows { &spec.windows } else { &spec.linux };
             let count = processes
                 .iter()
                 .filter(|p| names.iter().any(|n| p.eq_ignore_ascii_case(n)))
                 .count();
             (count > 0).then(|| RunningApp {
-                id: entry.id.into(),
-                name: entry.name.into(),
-                category: entry.category,
+                id: spec.id.clone(),
+                name: bound(&spec.name),
+                category: spec.category,
                 instances: u32::try_from(count).unwrap_or(u32::MAX),
                 ..RunningApp::default()
             })
@@ -276,12 +388,27 @@ pub fn http_status(port: u16) -> Result<String, String> {
     Ok(body.to_string())
 }
 
-/// Read running catalog applications and run their health checks. Blocking.
-pub fn collect() -> Section<Vec<RunningApp>> {
+/// Applications other machines may ask this one to start (with consent).
+pub fn launchable(specs: &[AppSpec]) -> Vec<LaunchableApp> {
+    specs
+        .iter()
+        .filter(|spec| spec.monitor && spec.launchable)
+        .take(MAX_APPS)
+        .map(|spec| LaunchableApp {
+            id: spec.id.clone(),
+            name: bound(&spec.name),
+        })
+        .collect()
+}
+
+/// Read running monitored applications and run their health checks. Blocking.
+pub fn collect(specs: &[AppSpec]) -> Section<Vec<RunningApp>> {
     let processes = process_names()?;
-    let mut apps = classify(&processes, cfg!(windows));
+    let mut apps = classify(&processes, cfg!(windows), specs);
     for app in &mut apps {
-        if entry(&app.id).and_then(|e| e.health) == Some(HealthCheck::PptVideoStatus) {
+        if specs.iter().find(|s| s.id == app.id).and_then(|s| s.health)
+            == Some(HealthCheck::PptVideoStatus)
+        {
             let port = ppt_video_port();
             let (health, detail, title) = ppt_video_health(http_status(port), port);
             app.health = Some(health);
@@ -329,9 +456,9 @@ fn process_names() -> Result<Vec<String>, String> {
 /// Native operations needed to launch and relaunch catalog entries.
 pub trait Backend {
     /// Process ids running one of the entry's executables.
-    fn pids(&self, entry: &CatalogEntry) -> Vec<u32>;
+    fn pids(&self, entry: &AppSpec) -> Vec<u32>;
     /// Where the entry's executable is installed, if found.
-    fn locate(&self, entry: &CatalogEntry) -> Option<PathBuf>;
+    fn locate(&self, entry: &AppSpec) -> Option<PathBuf>;
     /// Start the executable directly (no shell), without arguments.
     fn start(&self, path: &Path) -> Result<(), String>;
     /// Ask the process to close (`WM_CLOSE` to its windows).
@@ -358,23 +485,28 @@ pub enum Phase {
     Cancelled,
 }
 
-/// One launch or relaunch of a launchable catalog entry.
+/// One launch or relaunch of a launchable application.
 #[derive(Debug)]
 pub struct Job {
-    pub entry: &'static CatalogEntry,
+    pub entry: AppSpec,
     pub phase: Phase,
 }
 
 impl Job {
-    fn failed(entry: &'static CatalogEntry, reason: impl Into<String>) -> Self {
+    fn failed(entry: &AppSpec, reason: impl Into<String>) -> Self {
         Self {
-            entry,
+            entry: entry.clone(),
             phase: Phase::Failed(reason.into()),
         }
     }
 
-    fn start(entry: &'static CatalogEntry, backend: &dyn Backend) -> Phase {
+    fn start(entry: &AppSpec, backend: &dyn Backend) -> Phase {
         match backend.locate(entry) {
+            None if entry.path.is_some() => Phase::Failed(format!(
+                "{} was not found at {}",
+                entry.name,
+                entry.path.as_deref().unwrap_or(Path::new("")).display()
+            )),
             None => Phase::Failed(format!(
                 "{} was not found beside Stage Info, in Config Central, in the program \
                  folders, or in Downloads, Documents or Desktop",
@@ -388,7 +520,7 @@ impl Job {
     }
 
     /// Start an entry that is not running.
-    pub fn launch(entry: &'static CatalogEntry, backend: &dyn Backend) -> Self {
+    pub fn launch(entry: &AppSpec, backend: &dyn Backend) -> Self {
         if !entry.launchable {
             return Self::failed(entry, format!("{} is status only", entry.name));
         }
@@ -396,14 +528,14 @@ impl Job {
             return Self::failed(entry, format!("{} is already running", entry.name));
         }
         Self {
-            entry,
+            entry: entry.clone(),
             phase: Self::start(entry, backend),
         }
     }
 
     /// After the first confirmation: ask every instance to close, or start it
     /// at once when none is running.
-    pub fn relaunch(entry: &'static CatalogEntry, backend: &dyn Backend, now: Instant) -> Self {
+    pub fn relaunch(entry: &AppSpec, backend: &dyn Backend, now: Instant) -> Self {
         if !entry.launchable {
             return Self::failed(
                 entry,
@@ -413,7 +545,7 @@ impl Job {
         let pids = backend.pids(entry);
         if pids.is_empty() {
             return Self {
-                entry,
+                entry: entry.clone(),
                 phase: Self::start(entry, backend),
             };
         }
@@ -422,7 +554,7 @@ impl Job {
             let _ = backend.close(pid);
         }
         Self {
-            entry,
+            entry: entry.clone(),
             phase: Phase::Closing {
                 until: now + CLOSE_TIMEOUT,
             },
@@ -432,8 +564,8 @@ impl Job {
     /// Advance while closing: start when closed, ask to end it after the deadline.
     pub fn tick(&mut self, backend: &dyn Backend, now: Instant) {
         if let Phase::Closing { until } = self.phase {
-            if backend.pids(self.entry).is_empty() {
-                self.phase = Self::start(self.entry, backend);
+            if backend.pids(&self.entry).is_empty() {
+                self.phase = Self::start(&self.entry, backend);
             } else if now >= until {
                 self.phase = Phase::AskTerminate;
             }
@@ -445,13 +577,13 @@ impl Job {
         if self.phase != Phase::AskTerminate || !self.entry.launchable {
             return;
         }
-        for pid in backend.pids(self.entry) {
+        for pid in backend.pids(&self.entry) {
             if let Err(error) = backend.terminate(pid) {
                 self.phase = Phase::Failed(format!("Could not end {}: {error}", self.entry.name));
                 return;
             }
         }
-        self.phase = Self::start(self.entry, backend);
+        self.phase = Self::start(&self.entry, backend);
     }
 
     pub fn cancel(&mut self) {
@@ -469,7 +601,7 @@ impl Job {
 
     /// One-line progress for the window and for remote requesters.
     pub fn message(&self) -> String {
-        let name = self.entry.name;
+        let name = &self.entry.name;
         match &self.phase {
             Phase::Closing { .. } => format!("Asked {name} to close…"),
             Phase::AskTerminate => format!("{name} did not close. End it?"),
@@ -497,10 +629,10 @@ struct Unsupported;
 
 #[cfg(not(windows))]
 impl Backend for Unsupported {
-    fn pids(&self, _: &CatalogEntry) -> Vec<u32> {
+    fn pids(&self, _: &AppSpec) -> Vec<u32> {
         Vec::new()
     }
-    fn locate(&self, _: &CatalogEntry) -> Option<PathBuf> {
+    fn locate(&self, _: &AppSpec) -> Option<PathBuf> {
         None
     }
     fn start(&self, _: &Path) -> Result<(), String> {
@@ -659,6 +791,19 @@ pub fn user_folders(env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     out
 }
 
+/// Where an application's executable is: the user's location when set (and
+/// only there), otherwise [`locate_in`] by its executable name.
+pub fn locate_spec(
+    spec: &AppSpec,
+    beside: Option<&Path>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    if let Some(path) = &spec.path {
+        return path.is_file().then(|| path.clone());
+    }
+    locate_in(spec.executable()?, &spec.id, &spec.name, beside, env)
+}
+
 /// Where `exe` is, looking in order: the fixed [`candidate_paths`], Config
 /// Central's portable installs, then a bounded search of the user's folders
 /// (newest copy wins).
@@ -689,7 +834,7 @@ pub fn locate_in(
 
 #[cfg(windows)]
 mod native {
-    use super::{Backend, CatalogEntry, locate_in};
+    use super::{AppSpec, Backend, locate_spec};
     use std::{
         os::windows::ffi::OsStrExt,
         path::{Path, PathBuf},
@@ -759,7 +904,7 @@ mod native {
     }
 
     impl Backend for Windows {
-        fn pids(&self, entry: &CatalogEntry) -> Vec<u32> {
+        fn pids(&self, entry: &AppSpec) -> Vec<u32> {
             processes()
                 .unwrap_or_default()
                 .into_iter()
@@ -768,14 +913,11 @@ mod native {
                 .collect()
         }
 
-        fn locate(&self, entry: &CatalogEntry) -> Option<PathBuf> {
-            let exe = entry.windows.first()?;
+        fn locate(&self, entry: &AppSpec) -> Option<PathBuf> {
             let beside = std::env::current_exe()
                 .ok()
                 .and_then(|p| p.parent().map(Path::to_path_buf));
-            locate_in(exe, entry.id, entry.name, beside.as_deref(), |key| {
-                std::env::var(key).ok()
-            })
+            locate_spec(entry, beside.as_deref(), |key| std::env::var(key).ok())
         }
 
         fn start(&self, path: &Path) -> Result<(), String> {
@@ -875,7 +1017,7 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let apps = classify(&processes, true);
+        let apps = classify(&processes, true, &default_specs());
         let ids: Vec<_> = apps.iter().map(|a| (a.id.as_str(), a.instances)).collect();
         assert_eq!(
             ids,
@@ -886,9 +1028,95 @@ mod tests {
                 ("vmix", 1)
             ]
         );
-        let linux = classify(&["vlc".into(), "obs".into(), "bash".into()], false);
+        let linux = classify(
+            &["vlc".into(), "obs".into(), "bash".into()],
+            false,
+            &default_specs(),
+        );
         assert_eq!(linux.len(), 2);
-        assert!(classify(&[], true).is_empty());
+        assert!(classify(&[], true, &default_specs()).is_empty());
+    }
+
+    #[test]
+    fn settings_hide_locate_and_add_applications() {
+        let settings = [
+            AppSetting {
+                id: "zoom".into(),
+                monitor: false,
+                ..AppSetting::default()
+            },
+            AppSetting {
+                id: "vlc".into(),
+                monitor: true,
+                launch: Some(true),
+                path: Some(r"D:\Tools\vlc.exe".into()),
+                ..AppSetting::default()
+            },
+            AppSetting {
+                id: "custom-millumin".into(),
+                monitor: true,
+                launch: Some(true),
+                name: Some("Millumin".into()),
+                process: Some("Millumin".into()),
+                category: Some(AppCategory::Playback),
+                ..AppSetting::default()
+            },
+            AppSetting {
+                id: "custom-long".into(),
+                monitor: true,
+                name: Some("Long".into()),
+                path: Some("/opt/tools/a-very-long-process-name.exe".into()),
+                ..AppSetting::default()
+            },
+        ];
+        let specs = specs(&settings);
+        let find = |id: &str| specs.iter().find(|s| s.id == id).unwrap();
+        assert!(!find("zoom").monitor);
+        assert!(find("vlc").launchable);
+        assert_eq!(
+            find("vlc").path.as_deref(),
+            Some(Path::new(r"D:\Tools\vlc.exe"))
+        );
+        assert!(find(PPT_VIDEO_MONITOR).launchable, "catalog default kept");
+        let millumin = find("custom-millumin");
+        assert!(millumin.custom && millumin.launchable);
+        assert_eq!(millumin.windows, ["Millumin.exe"]);
+        assert_eq!(millumin.linux, ["Millumin"]);
+        // Linux keeps 15 bytes of a process name; the path names the process.
+        assert_eq!(find("custom-long").linux, ["a-very-long-pro"]);
+        assert_eq!(
+            find("custom-long").windows,
+            ["a-very-long-process-name.exe"]
+        );
+
+        let processes = ["zoom.exe", "MILLUMIN.EXE", "vlc.exe"].map(String::from);
+        let running: Vec<_> = classify(&processes, true, &specs)
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(
+            running,
+            ["vlc", "custom-millumin"],
+            "hidden zoom is not reported"
+        );
+        let offered: Vec<_> = launchable(&specs).into_iter().map(|a| a.name).collect();
+        assert_eq!(offered, ["PowerPoint Video Monitor", "VLC", "Millumin"]);
+
+        // A configured location is the only place looked at.
+        let missing = AppSpec {
+            path: Some("/nowhere/x.exe".into()),
+            ..find("vlc").clone()
+        };
+        assert_eq!(locate_spec(&missing, None, |_: &str| None), None);
+        let fake = Fake {
+            installed: false,
+            ..Fake::default()
+        };
+        assert!(
+            Job::launch(&missing, &fake)
+                .message()
+                .contains("not found at /nowhere/x.exe")
+        );
     }
 
     #[test]
@@ -1065,10 +1293,10 @@ mod tests {
     }
 
     impl Backend for Fake {
-        fn pids(&self, _: &CatalogEntry) -> Vec<u32> {
+        fn pids(&self, _: &AppSpec) -> Vec<u32> {
             self.running.borrow().clone()
         }
-        fn locate(&self, _: &CatalogEntry) -> Option<PathBuf> {
+        fn locate(&self, _: &AppSpec) -> Option<PathBuf> {
             self.installed.then(|| PathBuf::from("/apps/pvm.exe"))
         }
         fn start(&self, _: &Path) -> Result<(), String> {
@@ -1093,8 +1321,12 @@ mod tests {
         }
     }
 
-    fn pvm() -> &'static CatalogEntry {
-        entry(PPT_VIDEO_MONITOR).unwrap()
+    fn pvm() -> AppSpec {
+        AppSpec::from_entry(entry(PPT_VIDEO_MONITOR).unwrap())
+    }
+
+    fn powerpoint() -> AppSpec {
+        AppSpec::from_entry(entry("powerpoint").unwrap())
     }
 
     #[test]
@@ -1103,21 +1335,21 @@ mod tests {
             installed: true,
             ..Fake::default()
         };
-        let job = Job::launch(pvm(), &fake);
+        let job = Job::launch(&pvm(), &fake);
         assert!(matches!(job.phase, Phase::Started(_)) && job.finished());
         assert!(job.message().contains("Started PowerPoint Video Monitor"));
-        let again = Job::launch(pvm(), &fake);
+        let again = Job::launch(&pvm(), &fake);
         assert!(again.message().contains("already running"));
-        let missing = Job::launch(pvm(), &Fake::default());
+        let missing = Job::launch(&pvm(), &Fake::default());
         assert!(missing.message().contains("was not found"));
-        let protected = Job::launch(entry("powerpoint").unwrap(), &fake);
+        let protected = Job::launch(&powerpoint(), &fake);
         assert!(protected.message().contains("status only"));
         let failing = Fake {
             installed: true,
             start_fails: true,
             ..Fake::default()
         };
-        assert!(Job::launch(pvm(), &failing).message().contains("denied"));
+        assert!(Job::launch(&pvm(), &failing).message().contains("denied"));
     }
 
     #[test]
@@ -1129,7 +1361,7 @@ mod tests {
             ..Fake::default()
         };
         let now = Instant::now();
-        let mut job = Job::relaunch(pvm(), &fake, now);
+        let mut job = Job::relaunch(&pvm(), &fake, now);
         assert!(matches!(job.phase, Phase::Closing { .. }));
         job.tick(&fake, now);
         assert!(matches!(job.phase, Phase::Started(_)));
@@ -1144,7 +1376,7 @@ mod tests {
             ..Fake::default()
         };
         let now = Instant::now();
-        let mut job = Job::relaunch(pvm(), &fake, now);
+        let mut job = Job::relaunch(&pvm(), &fake, now);
         job.tick(&fake, now + Duration::from_secs(1));
         assert!(matches!(job.phase, Phase::Closing { .. }));
         job.tick(&fake, now + CLOSE_TIMEOUT);
@@ -1155,7 +1387,7 @@ mod tests {
         assert!(matches!(job.phase, Phase::Started(_)));
         assert_eq!(*fake.log.borrow(), ["close 7", "terminate 7", "start"]);
 
-        let mut cancelled = Job::relaunch(pvm(), &fake, now);
+        let mut cancelled = Job::relaunch(&pvm(), &fake, now);
         cancelled.tick(&fake, now + CLOSE_TIMEOUT);
         cancelled.cancel();
         assert_eq!(cancelled.phase, Phase::Cancelled);
@@ -1169,8 +1401,7 @@ mod tests {
             running: RefCell::new(vec![5]),
             ..Fake::default()
         };
-        let powerpoint = entry("powerpoint").unwrap();
-        let mut job = Job::relaunch(powerpoint, &fake, Instant::now());
+        let mut job = Job::relaunch(&powerpoint(), &fake, Instant::now());
         assert!(matches!(job.phase, Phase::Failed(_)));
         job.phase = Phase::AskTerminate;
         job.terminate_confirmed(&fake);
@@ -1181,7 +1412,7 @@ mod tests {
             ..Fake::default()
         };
         assert!(matches!(
-            Job::relaunch(pvm(), &idle, Instant::now()).phase,
+            Job::relaunch(&pvm(), &idle, Instant::now()).phase,
             Phase::Started(_)
         ));
     }
