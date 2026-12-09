@@ -629,13 +629,6 @@ fn peer_menu(response: &egui::Response, row: &Row, actions: &mut Actions) {
             });
             ui.close_menu();
         }
-        if ui.button("Copy role and computer name").clicked() {
-            actions.copy = Some(CopyRequest {
-                value: format!("{} — {}", row.title(), row.identity.name),
-                description: "Role and computer name".into(),
-            });
-            ui.close_menu();
-        }
         if row.can_change_ip && ui.button("Change IP address…").clicked() {
             actions.change_ip = Some(row.id.clone());
             ui.close_menu();

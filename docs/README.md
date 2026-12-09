@@ -47,8 +47,8 @@ report displays (for example in some remote sessions), network addresses still
 show, with the reason in place of the display cards.
 
 **Overview** shows connected physical adapters (Ethernet, Wi-Fi, cellular) with
-each IPv4 address in large selectable text, its netmask below, and Copy IP / Copy
-mask buttons. Virtual, VPN and disconnected adapters are counted with a link to
+each IPv4 address in large selectable text, its prefix beside it, and a Copy IP
+button; other values are selectable. Virtual, VPN and disconnected adapters are counted with a link to
 the Network tab instead of cluttering the main view. An adapter that only has a
 self-assigned 169.254.x.x address is flagged: no DHCP server answered. Windows
 address conflicts are flagged too.

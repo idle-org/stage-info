@@ -32,12 +32,12 @@ every other Stage Info screen on the network. **Edit role** changes it.
 
 Each connected cable or Wi-Fi network has a card with its IPv4 addresses in large
 type and the prefix length beside them (`/24`). **Copy IP** copies only the
-address. An amber line under an adapter means it gave itself a 169.254.x.x
+address; every other value can be selected and copied with Ctrl+C. An amber line under an adapter means it gave itself a 169.254.x.x
 address: no DHCP server answered, so check the cable, the switch or set a manual
 address.
 
 Stage Info shows only the essentials by default. **Full info** (in the header)
-adds everything else in every tab: the full netmask and **Copy mask**, how each
+adds everything else in every tab: the full netmask, how each
 address was set, adapter descriptions, the Network and Displays detail rows,
 explanations, and on the Machines tab the Stage Info version and how each
 machine was found. **Less info** goes back. The choice lasts until Stage Info

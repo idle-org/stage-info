@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fewer copy buttons.** Copy mask, Copy resolution, Copy timing and the
+  Machines menu's "Copy role and computer name" are gone; those values stay
+  selectable (select, then Ctrl+C). Copy IP, Copy summary and a machine's
+  Copy summary remain.
+
 ## v0.10.2 — 2026-12-09
 
 - **Smaller, tighter window.** The role and the computer name share the header

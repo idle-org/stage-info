@@ -78,7 +78,9 @@ direction instead.
 ## Interface
 
 - **At a glance:** connected adapter name and state; every assigned IPv4 address
-  with smaller adjacent mask/prefix; individual Copy IP and Copy mask buttons.
+  with smaller adjacent mask/prefix; one Copy IP button per address
+  (other values are selectable text; Copy mask, Copy resolution and Copy timing
+  were removed after 0.10.2 to declutter).
   Never imply that one address is universally the correct show-network address.
   Show Ethernet and Wi-Fi separately; group virtual/disconnected adapters in details.
 - **Displays:** one card per active output, friendly name and primary marker;

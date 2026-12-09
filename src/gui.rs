@@ -1141,12 +1141,12 @@ fn address_row(ui: &mut egui::Ui, a: &Address, detailed: bool, actions: &mut Act
         ui.horizontal(|ui| {
             ui.vertical(|ui| address_value(ui, a, &ip, &mask, detailed));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                address_actions(ui, &ip, &mask, detailed, actions);
+                address_actions(ui, &ip, actions);
             });
         });
     } else {
         address_value(ui, a, &ip, &mask, detailed);
-        ui.horizontal(|ui| address_actions(ui, &ip, &mask, detailed, actions));
+        ui.horizontal(|ui| address_actions(ui, &ip, actions));
     }
 }
 
@@ -1194,21 +1194,11 @@ fn address_value(ui: &mut egui::Ui, a: &Address, ip: &str, mask: &str, detailed:
     }
 }
 
-fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, detailed: bool, actions: &mut Actions) {
+fn address_actions(ui: &mut egui::Ui, ip: &str, actions: &mut Actions) {
     if primary_copy(ui, "Copy IP").clicked() {
         actions.copy = Some(CopyRequest {
             value: ip.into(),
             description: "IP address".into(),
-        });
-    }
-    if detailed
-        && ui
-            .add_sized([84.0, 28.0], egui::Button::new("Copy mask"))
-            .clicked()
-    {
-        actions.copy = Some(CopyRequest {
-            value: mask.into(),
-            description: "Netmask".into(),
         });
     }
 }
@@ -1293,37 +1283,16 @@ fn display_card(
         let timing = d.timing_label();
         if d.desktop.is_some() && d.desktop == d.signal {
             // Desktop and signal are the same size (and not rotated): one box.
-            resolution(
-                ui,
-                "RESOLUTION",
-                d.signal,
-                timing.as_deref(),
-                detailed,
-                actions,
-            );
+            resolution(ui, "RESOLUTION", d.signal, timing.as_deref());
         } else if ui.available_width() >= 600.0 {
             ui.columns(2, |cols| {
-                resolution(&mut cols[0], "DESKTOP", d.desktop, None, detailed, actions);
-                resolution(
-                    &mut cols[1],
-                    "ACTIVE SIGNAL",
-                    d.signal,
-                    timing.as_deref(),
-                    detailed,
-                    actions,
-                );
+                resolution(&mut cols[0], "DESKTOP", d.desktop, None);
+                resolution(&mut cols[1], "ACTIVE SIGNAL", d.signal, timing.as_deref());
             });
         } else {
-            resolution(ui, "DESKTOP", d.desktop, None, detailed, actions);
+            resolution(ui, "DESKTOP", d.desktop, None);
             ui.add_space(8.0);
-            resolution(
-                ui,
-                "ACTIVE SIGNAL",
-                d.signal,
-                timing.as_deref(),
-                detailed,
-                actions,
-            );
+            resolution(ui, "ACTIVE SIGNAL", d.signal, timing.as_deref());
         }
         if d.differs() {
             ui.add_space(4.0);
@@ -1417,14 +1386,7 @@ fn display_card(
     });
 }
 
-fn resolution(
-    ui: &mut egui::Ui,
-    label: &str,
-    pixels: Option<Pixels>,
-    timing: Option<&str>,
-    detailed: bool,
-    actions: &mut Actions,
-) {
+fn resolution(ui: &mut egui::Ui, label: &str, pixels: Option<Pixels>, timing: Option<&str>) {
     egui::Frame::new()
         .fill(egui::Color32::from_rgb(21, 26, 33))
         .stroke(egui::Stroke::new(1.0_f32, BORDER))
@@ -1452,27 +1414,6 @@ fn resolution(
                     .selectable(true),
                 );
             }
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(pixels.is_some(), egui::Button::new("Copy resolution"))
-                    .clicked()
-                    && let Some(pixels) = pixels
-                {
-                    actions.copy = Some(CopyRequest {
-                        value: pixels.to_string(),
-                        description: format!("{label} resolution"),
-                    });
-                }
-                if detailed
-                    && let Some(timing) = timing
-                    && ui.button("Copy timing").clicked()
-                {
-                    actions.copy = Some(CopyRequest {
-                        value: timing.into(),
-                        description: format!("{label} timing"),
-                    });
-                }
-            });
         });
 }
 
