@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage Info: every show computer at a glance</title>
+  <meta name="description" content="A small, free desktop app for event, rental and staging crews: IP addresses, screen signals and every show computer by its role. No terminal, no installation.">
+  <meta property="og:title" content="Stage Info">
+  <meta property="og:description" content="Every show computer's IP address, screen signal and role, at a glance.">
+  <meta property="og:image" content="images/01-overview.png">
+  <link rel="icon" type="image/png" href="app-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top"><img src="app-icon.png" alt="" width="28" height="28"> Stage Info</a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/idle-org/stage-info">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-text">
+          <p class="eyebrow">For event, rental &amp; staging crews</p>
+          <h1>Every show computer's <span class="accent">IP address</span>, <span class="accent">screen signal</span> and <span class="accent">role</span>, at a glance.</h1>
+          <p class="lead">Stage Info is a small, free desktop app that answers the questions you ask
+            during every setup. No terminal, no <code>ipconfig</code>, no installation, no admin rights.</p>
+          <div class="cta">
+            <a id="download-main" class="button primary" href="https://github.com/idle-org/stage-info/releases/latest">
+              <span id="download-label">Download Stage Info</span>
+              <small id="download-detail">Windows · Linux · macOS</small>
+            </a>
+            <a class="button ghost" href="#install">Other systems &amp; options</a>
+          </div>
+          <p class="fine" id="release-line">Free and open source (MIT). One file, runs from a USB stick.</p>
+        </div>
+        <figure class="shot hero-shot">
+          <img src="images/01-overview.png" alt="Stage Info window showing the machine role PowerPoint Main and IP addresses in large text with Copy IP buttons" width="860" height="1000">
+        </figure>
+      </div>
+    </section>
+
+    <section class="questions">
+      <div class="wrap">
+        <h2>Four questions, one window</h2>
+        <div class="cards four">
+          <div class="card"><span class="icon" aria-hidden="true">🏷️</span><h3>Which computer is this?</h3><p>Give it a role like <em>PowerPoint Main</em> or <em>PC Video 1</em>. It's shown in big letters at the top.</p></div>
+          <div class="card"><span class="icon" aria-hidden="true">🌐</span><h3>What's its IP address?</h3><p>Every connected network card, its address in large text, and a <strong>Copy IP</strong> button.</p></div>
+          <div class="card"><span class="icon" aria-hidden="true">🖥️</span><h3>What goes to the screens?</h3><p>The desktop resolution <em>and</em> the real output signal, side by side.</p></div>
+          <div class="card"><span class="icon" aria-hidden="true">🔎</span><h3>Where are the others?</h3><p>Every other show computer running Stage Info shows up by itself, by role.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="features">
+      <div class="wrap">
+        <article class="feature">
+          <div class="feature-text">
+            <p class="eyebrow">Network</p>
+            <h2>IP addresses you can read from across the room</h2>
+            <p>The Overview shows each connected network card with its IP address in large,
+              selectable text and one-click <strong>Copy IP</strong> and <strong>Copy mask</strong>
+              buttons. Virtual and VPN adapters stay out of the way.</p>
+            <ul class="checks">
+              <li><span class="warn">169.254.x.x?</span> Stage Info tells you no DHCP server answered: check the cable, the switch, or set a manual address.</li>
+              <li>Address conflicts are flagged on Windows.</li>
+              <li>The Network tab has the rest: gateway, DNS, DHCP or manual, link speed, MAC address.</li>
+            </ul>
+          </div>
+          <figure class="shot"><img src="images/04-network.png" alt="Network tab listing every adapter with addresses, gateway, DNS and link speed" loading="lazy" width="860" height="1000"></figure>
+        </article>
+
+        <article class="feature reverse">
+          <div class="feature-text">
+            <p class="eyebrow">Displays</p>
+            <h2>See what the cable actually sends</h2>
+            <p>What Windows <em>draws</em> (the desktop) and what leaves the computer (the
+              <em>signal</em>) are not always the same. Stage Info shows both, so a 1080p desktop
+              stretched to a 4K signal jumps out in amber.</p>
+            <ul class="checks">
+              <li>Connector (HDMI, DisplayPort, SDI…), primary and mirrored outputs.</li>
+              <li>Exact refresh rate: <strong>59.94</strong> is not 60 Hz. Interlaced or progressive.</li>
+              <li>Windows: <strong>Match desktop to signal</strong> fixes a mismatch in one click, and puts it back by itself if you don't confirm within 15 seconds.</li>
+            </ul>
+          </div>
+          <figure class="shot"><img src="images/06-displays.png" alt="Displays tab comparing a 1920×1080 desktop with a 3840×2160 active signal, flagged Signal differs" loading="lazy" width="860" height="1000"></figure>
+        </article>
+
+        <article class="feature">
+          <div class="feature-text">
+            <p class="eyebrow">Other machines</p>
+            <h2>Find every show computer, no setup</h2>
+            <p>Each copy of Stage Info announces itself on the local network. The Machines tab lists
+              them all by role, with their addresses, screens and status: online, not answering or
+              offline. Click one to see everything it reports.</p>
+            <ul class="checks">
+              <li>Several discovery methods at once, so one blocked port doesn't hide a machine.</li>
+              <li>Another subnet or VLAN? Add the machine by its IP address.</li>
+              <li>Don't want to be seen? Untick <strong>Share this computer</strong>. Everything else keeps working.</li>
+            </ul>
+          </div>
+          <figure class="shot"><img src="images/07-machines.png" alt="Machines tab listing PowerPoint Main and PowerPoint Backup with their addresses and displays" loading="lazy" width="860" height="1000"></figure>
+        </article>
+
+        <article class="feature reverse">
+          <div class="feature-text">
+            <p class="eyebrow">Show software</p>
+            <h2>Know what's running before showtime</h2>
+            <p>Each computer reports which show applications are open: PowerPoint, PowerPoint Video
+              Monitor, VLC, MPC-HC, vMix, OBS, Companion, Resolume, ProPresenter, Zoom and more.</p>
+            <ul class="checks">
+              <li>On Windows, start or restart <strong>PowerPoint Video Monitor</strong> from Stage Info.</li>
+              <li>Other machines can ask too, only if you allow it and someone at the computer accepts.</li>
+            </ul>
+          </div>
+          <figure class="shot bottom"><img src="images/09-show-applications.png" alt="Overview listing running show applications and tiles for other machines" loading="lazy" width="860" height="1000"></figure>
+        </article>
+      </div>
+    </section>
+
+    <section class="extras">
+      <div class="wrap">
+        <div class="cards three">
+          <div class="card"><span class="icon" aria-hidden="true">📋</span><h3>Hand over in one click</h3><p><strong>Copy summary</strong> (Ctrl+Shift+C) copies everything as plain text, ready for a chat or a handover note.</p></div>
+          <div class="card"><span class="icon" aria-hidden="true">⚡</span><h3>Never freezes</h3><p>Press <kbd>F5</kbd> to refresh. Readings happen in the background and the last values stay on screen.</p></div>
+          <div class="card"><span class="icon" aria-hidden="true">🔐</span><h3>Remote IP change, safely</h3><p>Windows, opt-in: change another computer's IP once someone there accepts. If the new address doesn't work in 60 s, the old one comes back.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="install">
+      <div class="wrap">
+        <h2>Install in a minute</h2>
+        <p class="lead center">Nothing to install, really: download, unzip, run.</p>
+
+        <div class="tabs" role="tablist" aria-label="Operating system">
+          <button role="tab" aria-selected="true" aria-controls="os-windows" id="tab-windows" data-os="windows">Windows</button>
+          <button role="tab" aria-selected="false" aria-controls="os-macos" id="tab-macos" data-os="macos">macOS</button>
+          <button role="tab" aria-selected="false" aria-controls="os-linux" id="tab-linux" data-os="linux">Linux</button>
+          <button role="tab" aria-selected="false" aria-controls="os-cargo" id="tab-cargo" data-os="cargo">With Rust</button>
+        </div>
+
+        <div class="panel" role="tabpanel" id="os-windows" aria-labelledby="tab-windows">
+          <ol class="steps">
+            <li><a class="dl" data-asset="windows" href="https://github.com/idle-org/stage-info/releases/latest">Download the Windows zip</a> <span class="muted">(Windows 10 or 11)</span>.</li>
+            <li>Right-click it, choose <strong>Extract All…</strong>, and put the folder anywhere: desktop, USB stick, show drive.</li>
+            <li>Double-click <strong>stage-info.exe</strong>.</li>
+            <li>When the Windows firewall asks, allow Stage Info on <strong>private networks</strong> so other show computers can see this one.</li>
+          </ol>
+          <p class="note">If SmartScreen says "Windows protected your PC", choose <strong>More info → Run anyway</strong>. Stage Info is not code-signed.</p>
+        </div>
+
+        <div class="panel" role="tabpanel" id="os-macos" aria-labelledby="tab-macos" hidden>
+          <ol class="steps">
+            <li>Download for <a class="dl" data-asset="mac-arm" href="https://github.com/idle-org/stage-info/releases/latest">Apple Silicon (M1 and later)</a> or <a class="dl" data-asset="mac-intel" href="https://github.com/idle-org/stage-info/releases/latest">Intel Macs</a>.</li>
+            <li>Open the zip and run <strong>stage-info</strong>.</li>
+            <li>If macOS refuses to open it, choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. The program is not signed.</li>
+          </ol>
+          <p class="note">On macOS, Stage Info shows network information and other machines; display details are not available yet.</p>
+        </div>
+
+        <div class="panel" role="tabpanel" id="os-linux" aria-labelledby="tab-linux" hidden>
+          <ol class="steps">
+            <li><a class="dl" data-asset="linux" href="https://github.com/idle-org/stage-info/releases/latest">Download the Linux archive</a> (x86-64).</li>
+            <li>Extract it: <code>tar xzf stage-info-portable-*.tgz</code></li>
+            <li>Run <code>./stage-info</code>, or add a menu entry with <code>python3 scripts/create-desktop-launcher.py</code>.</li>
+          </ol>
+          <p class="note">Works on Wayland and X11.</p>
+        </div>
+
+        <div class="panel" role="tabpanel" id="os-cargo" aria-labelledby="tab-cargo" hidden>
+          <p>With <a href="https://github.com/cargo-bins/cargo-binstall">cargo-binstall</a>, fetch the prebuilt program:</p>
+          <pre><code>cargo binstall --git https://github.com/idle-org/stage-info stage-info</code></pre>
+          <p>Or build from source:</p>
+          <pre><code>cargo install --locked --git https://github.com/idle-org/stage-info stage-info</code></pre>
+        </div>
+
+        <p class="center fine">All files and checksums: <a href="https://github.com/idle-org/stage-info/releases/latest">latest release on GitHub</a>.</p>
+      </div>
+    </section>
+
+    <section id="faq" class="faq">
+      <div class="wrap narrow">
+        <h2>Questions</h2>
+        <details>
+          <summary>Does Stage Info change my network or display settings?</summary>
+          <p>No, not on its own. It only reads. There are two exceptions, both on Windows and both
+            things you ask for: <strong>Match desktop to signal</strong> (undone automatically unless
+            you keep it within 15 seconds) and the opt-in <strong>remote IP change</strong>
+            (someone at the computer must accept, and it rolls back if the new address doesn't work).</p>
+        </details>
+        <details>
+          <summary>Do I need administrator rights?</summary>
+          <p>No. Everything works as a normal user. Only the remote IP change, which is off by default,
+            needs Stage Info to run as administrator on the computer being changed.</p>
+        </details>
+        <details>
+          <summary>Why don't I see the other computers?</summary>
+          <p>Check that sharing is on, that the Windows firewall allows Stage Info on private networks,
+            and that the computers are on the same network. Across subnets, VLANs or Wi-Fi with client
+            isolation, add them by IP address in the Machines tab. The Machines tab shows which
+            discovery methods work, and why one doesn't.</p>
+        </details>
+        <details>
+          <summary>Where are my settings saved?</summary>
+          <p>In <code>stage-info.json</code>, next to the program. Copy the folder to a USB stick and the
+            role and machine list come with it. No settings file is needed to start.</p>
+        </details>
+        <details>
+          <summary>Is it safe on a public network?</summary>
+          <p>The information Stage Info shares (role, computer name, addresses, screens) can be read by
+            anyone on the local network, without a password. On networks you don't trust, untick
+            <strong>Share this computer</strong>.</p>
+        </details>
+        <details>
+          <summary>Do all computers need the same version?</summary>
+          <p>Yes, ideally. Since 0.9.0, older copies are listed as "different Stage Info version" and
+            their details are not shown. Update every show computer together.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="brand"><img src="app-icon.png" alt="" width="24" height="24"> Stage Info</div>
+      <nav>
+        <a href="https://github.com/idle-org/stage-info/blob/main/docs/manual.md">Manual</a>
+        <a href="https://github.com/idle-org/stage-info/blob/main/docs/changelog.md">Changelog</a>
+        <a href="https://github.com/idle-org/stage-info/releases">Releases</a>
+        <a href="https://github.com/idle-org/stage-info/issues">Report a problem</a>
+        <a href="https://github.com/idle-org/stage-info">Source</a>
+      </nav>
+      <p class="fine">MIT licensed. Screenshots show example data.</p>
+    </div>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

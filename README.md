@@ -16,6 +16,7 @@ No terminal, no `ipconfig`, no admin rights.
 </p>
 
 [**Download**](https://github.com/idle-org/stage-info/releases/latest) ·
+[Website](https://idle-org.github.io/stage-info/) ·
 [Manual](docs/manual.md) ·
 [Changelog](docs/changelog.md)
 

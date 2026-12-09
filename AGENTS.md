@@ -44,6 +44,8 @@ for users unless a task says otherwise. See `docs/plan.md`.
 ## Repository layout
 
 - `src/`, `tests/`, `assets/`, `build.rs`: the application, its tests and artwork.
+- `site/`: the GitHub Pages website (`.github/workflows/pages.yml` adds the
+  screenshots from `docs/images` and the icon); keep it in step with the README.
 - `docs/`: overview (`README.md`), manual, plan, changelog, `tasks/`, images
   and `portable-quickstart.txt` (the archives' `README.txt`).
 - `docs/interfaces/`: preferences, protocol, text summary, rollback journal and

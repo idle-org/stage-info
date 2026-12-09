@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Website.** A one-page site at `https://idle-org.github.io/stage-info/`
+  (`site/`, published by `.github/workflows/pages.yml`): features with
+  screenshots, per-system install steps with a download button that picks the
+  visitor's system and the latest release, and a FAQ. Checked in headless
+  Firefox at desktop and phone widths; the first deployment needs Pages enabled
+  with source "GitHub Actions".
+
 ## v0.9.0 — 2026-12-09
 
 - **Remote IP change (Windows).** From a machine card, **Change IP address…**

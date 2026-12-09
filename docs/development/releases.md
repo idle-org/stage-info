@@ -4,6 +4,16 @@ GitHub (`https://github.com/idle-org/stage-info`) is the primary repository and
 publishes the releases. Jenkins (`Jenkinsfile`) still runs the quality gates and
 badges and never creates releases.
 
+## Website
+
+`site/` (plain HTML, CSS and a small script, no build step) is published at
+`https://idle-org.github.io/stage-info/` by `.github/workflows/pages.yml` on every
+push to `main` that touches it, the screenshots in `docs/images` or the icon.
+Repository setting **Pages → Source** must be **GitHub Actions**. The download
+button asks the GitHub API for the latest release and links the visitor's
+portable archive directly; without it, links open the latest release page.
+`tests/test_site.py` checks local links, anchors and the archive name patterns.
+
 ## Gitea mirror
 
 `idle-org/stage-info` on Gitea is a read-only copy: never push to it. After every
