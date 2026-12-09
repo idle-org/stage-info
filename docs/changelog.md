@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Machine details: tidier window, same Full info button as the header.** The
+  details open on a card with the role, status, computer, addresses and the
+  **Copy summary** and **Full info / Less info** buttons; networks, displays,
+  show applications and (with Full info) the computer details follow as
+  cards, like the main tabs. The window's button is the header's toggle
+  repeated, so Full info can be switched without closing the window (it no
+  longer resets when a window opens). Tested with unit tests and a demo
+  screenshot.
+
 ## v0.10.5 — 2026-12-09
 
 - **A new version keeps the previous one's settings.** A copy started without

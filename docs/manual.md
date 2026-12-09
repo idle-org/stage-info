@@ -120,10 +120,11 @@ signal size. The status tells you whether it answers now:
 | OFFLINE | Gone for 30 s or more, or Stage Info was closed there |
 
 Click a machine, or right-click it for a menu, to open its details: role,
-status, addresses, networks, displays and show applications. **Full info** in
-that window (or in the header) adds its Stage Info version, the channels that
-reach it, when it was last heard, every network and display detail and the
-computer section:
+status, addresses, networks, displays and show applications. The window has
+its own **Full info / Less info** button, the same switch as the header's (it
+changes both), so it can be toggled without closing the window. Full info adds
+its Stage Info version, the channels that reach it, when it was last heard,
+every network and display detail and the computer details:
 
 ![Machine details](images/08-machine-details.png)
 

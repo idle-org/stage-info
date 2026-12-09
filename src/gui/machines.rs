@@ -2,7 +2,7 @@
 //! addresses and a details window. Everything here is optional; nothing in it
 //! can delay or block the rest of the window.
 use super::{
-    ACCENT, Actions, App, BORDER, CopyRequest, GOOD, MUTED, PANEL, SELECTED, WARNING, ago, banner,
+    ACCENT, Actions, App, BORDER, CopyRequest, GOOD, MUTED, PANEL, WARNING, ago, banner, card,
     collection_heading, detail_grid, display_card, empty_card, network_list, pill, section_heading,
 };
 use crate::{
@@ -19,8 +19,6 @@ pub(super) struct MachinesUi {
     manual_input: String,
     add_error: Option<String>,
     pub(super) details_open: Option<String>,
-    /// The details window shows everything (reset each time one opens).
-    details_full: bool,
     show_disconnected: bool,
 }
 
@@ -596,7 +594,6 @@ impl App {
                 discovery.set_viewing(Some(&id));
             }
             self.machines.details_open = Some(id);
-            self.machines.details_full = false;
         }
         if let Some(id) = actions.forget.take() {
             if let Some(discovery) = &self.discovery {
@@ -631,6 +628,7 @@ impl App {
     }
 
     /// Everything another machine shares, in a window over the main view.
+    /// Its Full info / Less info button is the header's, repeated.
     pub(super) fn details_window(&mut self, ctx: &egui::Context, actions: &mut Actions) {
         let Some(id) = self.machines.details_open.clone() else {
             return;
@@ -644,37 +642,30 @@ impl App {
         egui::Window::new(egui::RichText::new(title).strong())
             .id(egui::Id::new(("peer-details", &id)))
             .open(&mut open)
-            .default_size([680.0, 560.0])
+            .default_size([720.0, 600.0])
             .vscroll(true)
             .show(ctx, |ui| {
                 let Some((row, snapshot, age)) = data else {
                     ui.label("This machine is no longer listed.");
                     return;
                 };
-                let header_full = super::full_info(ui);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    let mut full = self.machines.details_full || header_full;
-                    let response = ui
-                        .add_enabled_ui(!header_full, |ui| ui.toggle_value(&mut full, "Full info"))
-                        .inner;
-                    if header_full {
-                        response.on_disabled_hover_text("Full info is on in the header");
-                    } else if response
-                        .on_hover_text("Everything this machine shares")
-                        .changed()
-                    {
-                        self.machines.details_full = full;
-                    }
-                });
-                details_body(
-                    ui,
-                    &row,
-                    snapshot.as_ref(),
-                    age,
-                    self.machines.details_full || header_full,
-                    &mut self.machines.show_disconnected,
-                    actions,
-                );
+                // Room on the right so the floating scroll bar never covers the cards.
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        right: 12,
+                        ..Default::default()
+                    })
+                    .show(ui, |ui| {
+                        details_body(
+                            ui,
+                            &row,
+                            snapshot.as_ref(),
+                            age,
+                            &mut self.full_info,
+                            &mut self.machines.show_disconnected,
+                            actions,
+                        );
+                    });
             });
         if !open {
             self.machines.details_open = None;
@@ -900,148 +891,262 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
     ui.add_space(8.0);
 }
 
-/// A machine's details: role, status, addresses, network, displays and
-/// applications; with `full`, also its version, channels, timings, every
-/// network and display detail and the computer section.
+/// A machine's details: a header card (role, status, computer, addresses,
+/// Full info and copy buttons), then networks, displays and applications;
+/// with `full`, also its version, channels, timings, every network and
+/// display detail and the computer section. `full` is the window-wide choice.
 fn details_body(
     ui: &mut egui::Ui,
     row: &Row,
     snapshot: Option<&Snapshot>,
     age: Option<Duration>,
-    full: bool,
+    full: &mut bool,
     show_disconnected: &mut bool,
     actions: &mut Actions,
 ) {
-    ui.label(
-        egui::RichText::new("MACHINE ROLE")
-            .size(11.0)
-            .strong()
-            .color(ACCENT),
-    );
-    if row.identity.role.is_empty() {
+    details_header(ui, row, snapshot, age, full, actions);
+    let full = *full;
+    if row.status != PeerStatus::Online && snapshot.is_some() {
+        banner(
+            ui,
+            WARNING,
+            "NOT CURRENT",
+            "These are the last values received; the machine is not answering now.",
+        );
+    }
+    if row.dropped > 0 {
         ui.label(
-            egui::RichText::new("No role set")
-                .size(19.0)
-                .italics()
+            egui::RichText::new(format!("{NOT_UNDERSTOOD} ({} values ignored)", row.dropped))
+                .size(12.0)
                 .color(MUTED),
         );
-    } else {
-        ui.add(
-            egui::Label::new(egui::RichText::new(&row.identity.role).size(22.0).strong())
-                .selectable(true),
-        );
+        ui.add_space(4.0);
     }
-    pill(ui, status_color(row.status), row.status.label());
-    let addresses: Vec<String> = row
-        .identity
-        .addresses
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
-    let mut rows = vec![
-        ("Computer", row.identity.name.clone()),
-        ("Addresses", addresses.join(", ")),
-    ];
-    if full {
-        rows.extend([
-            (
-                "Stage Info",
-                format!("{} on {}", row.identity.version, row.identity.os),
-            ),
-            (
-                "Reached via",
-                if via.is_empty() {
-                    "nothing recently".into()
-                } else {
-                    via.join(", ")
-                },
-            ),
-            (
-                "Last seen",
-                row.last_seen.map_or_else(|| "never".into(), ago),
-            ),
-            ("Details read", age.map_or_else(|| "not yet".into(), ago)),
-        ]);
-    }
-    detail_grid(ui, &format!("peer-ident-{}", row.id), &rows);
     let Some(snapshot) = snapshot else {
         let message = row
             .details_error
             .clone()
             .unwrap_or_else(|| "Waiting for this machine to answer a direct check…".into());
-        ui.label(egui::RichText::new(message).color(WARNING));
+        banner(ui, WARNING, "NO DETAILS YET", &message);
         return;
     };
-    if row.dropped > 0 {
-        ui.label(
-            egui::RichText::new(format!("{NOT_UNDERSTOOD} ({} values ignored)", row.dropped))
-                .color(MUTED),
-        );
-    }
-    if row.status != PeerStatus::Online {
-        ui.label(
-            egui::RichText::new(
-                "These are the last values received; the machine is not answering now.",
-            )
-            .color(WARNING),
-        );
-    }
-    if ui
-        .add(egui::Button::new("Copy this machine's summary").fill(SELECTED))
-        .clicked()
-    {
-        actions.copy = Some(CopyRequest {
-            value: report::text(snapshot, &row.identity.role, false),
-            description: format!("{} summary", row.title()),
-        });
-    }
+
     ui.add_space(6.0);
-    collection_heading(ui, "NETWORK", snapshot.networks.as_ref().ok().map(Vec::len));
     match &snapshot.networks {
+        Ok(networks) if networks.is_empty() => {
+            collection_heading(ui, "NETWORK", Some(0));
+            empty_card(ui, "No network adapters there", "Nothing to show.");
+        }
         Ok(networks) => network_list(ui, networks, full, show_disconnected, actions),
         Err(error) => {
-            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
+            collection_heading(ui, "NETWORK", None);
+            unavailable_there(ui, "Network information unavailable", error);
         }
     }
-    collection_heading(
-        ui,
-        "DISPLAYS",
-        snapshot.displays.as_ref().ok().map(Vec::len),
-    );
+
+    ui.add_space(10.0);
     match &snapshot.displays {
         Ok(displays) => {
+            collection_heading(ui, "DISPLAYS", Some(displays.len()));
+            if displays.is_empty() {
+                empty_card(ui, "No active displays there", "Nothing to show.");
+            }
             for display in displays {
                 display_card(ui, displays, display, full, None, actions);
-                ui.add_space(8.0);
+                ui.add_space(6.0);
             }
         }
         Err(error) => {
-            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
+            collection_heading(ui, "DISPLAYS", None);
+            unavailable_there(ui, "Display information unavailable", error);
         }
     }
-    if full {
-        collection_heading(ui, "COMPUTER", None);
-        detail_grid(
-            ui,
-            &format!("peer-system-{}", row.id),
-            &super::system_rows(snapshot.system.as_ref()),
-        );
-    }
-    collection_heading(
-        ui,
-        "SHOW APPLICATIONS",
-        snapshot.applications.as_ref().ok().map(Vec::len),
-    );
+
+    ui.add_space(10.0);
     match &snapshot.applications {
-        Ok(apps) if apps.is_empty() => {
-            ui.label(egui::RichText::new("No show applications running").color(MUTED));
+        Ok(apps) => {
+            collection_heading(ui, "SHOW APPLICATIONS", Some(apps.len()));
+            if apps.is_empty() {
+                empty_card(ui, "No show applications running", "Nothing to show.");
+            } else {
+                card(ui, |ui| super::apps::app_rows(ui, apps));
+                ui.add_space(6.0);
+            }
         }
-        Ok(apps) => super::apps::app_rows(ui, apps),
         Err(error) => {
-            ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(MUTED));
+            collection_heading(ui, "SHOW APPLICATIONS", None);
+            unavailable_there(ui, "Applications unavailable", error);
         }
     }
+
+    if full {
+        ui.add_space(10.0);
+        collection_heading(ui, "COMPUTER DETAILS", None);
+        card(ui, |ui| {
+            detail_grid(
+                ui,
+                &format!("peer-system-{}", row.id),
+                &super::system_rows(snapshot.system.as_ref()),
+            );
+        });
+    }
+}
+
+/// The top card: who the machine is, how to reach it, and the window's buttons.
+fn details_header(
+    ui: &mut egui::Ui,
+    row: &Row,
+    snapshot: Option<&Snapshot>,
+    age: Option<Duration>,
+    full: &mut bool,
+    actions: &mut Actions,
+) {
+    let color = status_color(row.status);
+    let online = row.status == PeerStatus::Online;
+    egui::Frame::new()
+        .fill(PANEL)
+        .stroke(egui::Stroke::new(
+            if online { 1.5_f32 } else { 1.0_f32 },
+            if online {
+                color.gamma_multiply(0.7)
+            } else {
+                BORDER
+            },
+        ))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("MACHINE ROLE")
+                        .size(11.0)
+                        .strong()
+                        .color(ACCENT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if *full { "Less info" } else { "Full info" };
+                    if ui
+                        .add_sized([84.0, 28.0], egui::Button::new(label).selected(*full))
+                        .on_hover_text(if *full {
+                            "Show only the essentials (everywhere, like the header button)"
+                        } else {
+                            "Show every detail (everywhere, like the header button)"
+                        })
+                        .clicked()
+                    {
+                        *full = !*full;
+                    }
+                    if let Some(snapshot) = snapshot
+                        && ui
+                            .add_sized([112.0, 28.0], egui::Button::new("Copy summary"))
+                            .on_hover_text("Copy this machine's information as plain text")
+                            .clicked()
+                    {
+                        actions.copy = Some(CopyRequest {
+                            value: report::text(snapshot, &row.identity.role, false),
+                            description: format!("{} summary", row.title()),
+                        });
+                    }
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                if row.identity.role.is_empty() {
+                    ui.label(
+                        egui::RichText::new("No role set")
+                            .size(20.0)
+                            .italics()
+                            .color(MUTED),
+                    );
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&row.identity.role).size(24.0).strong(),
+                        )
+                        .selectable(true),
+                    );
+                }
+                pill(ui, color, row.status.label());
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new("COMPUTER")
+                        .size(10.0)
+                        .strong()
+                        .color(MUTED),
+                );
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&row.identity.name).strong())
+                        .selectable(true),
+                );
+                if *full {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Stage Info {} · {}",
+                            row.identity.version, row.identity.os
+                        ))
+                        .size(12.0)
+                        .color(MUTED),
+                    );
+                }
+            });
+            let addresses: Vec<String> = row
+                .identity
+                .addresses
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            if !addresses.is_empty() {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(addresses.join("   "))
+                            .size(18.0)
+                            .strong(),
+                    )
+                    .selectable(true),
+                );
+            }
+            if *full {
+                ui.add_space(4.0);
+                ui.separator();
+                let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
+                detail_grid(
+                    ui,
+                    &format!("peer-ident-{}", row.id),
+                    &[
+                        (
+                            "Reached via",
+                            if via.is_empty() {
+                                "nothing recently".into()
+                            } else {
+                                via.join(", ")
+                            },
+                        ),
+                        (
+                            "Last seen",
+                            row.last_seen.map_or_else(|| "never".into(), ago),
+                        ),
+                        ("Details read", age.map_or_else(|| "not yet".into(), ago)),
+                    ],
+                );
+            }
+        });
+    ui.add_space(8.0);
+}
+
+/// A section that machine could not read; other sections are unaffected.
+fn unavailable_there(ui: &mut egui::Ui, title: &str, reason: &str) {
+    card(ui, |ui| {
+        ui.label(
+            egui::RichText::new(title)
+                .size(15.0)
+                .strong()
+                .color(WARNING),
+        );
+        ui.add(egui::Label::new(egui::RichText::new(reason).color(MUTED)).selectable(true));
+    });
+    ui.add_space(6.0);
 }
 
 #[cfg(test)]
@@ -1058,12 +1163,13 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let mut actions = Actions::default();
                     let mut disconnected = false;
+                    let mut full = full;
                     details_body(
                         ui,
                         row,
                         Some(&snapshot),
                         None,
-                        full,
+                        &mut full,
                         &mut disconnected,
                         &mut actions,
                     );
@@ -1082,10 +1188,12 @@ mod tests {
         };
         let short = shown(false);
         let full = shown(true);
-        for text in ["Addresses", "NETWORK", "DISPLAYS"] {
+        for text in ["COMPUTER", "CONNECTED ADAPTERS", "DISPLAYS", "Full info"] {
             assert!(short.iter().any(|t| t == text), "{text}");
         }
-        for text in ["COMPUTER", "Reached via", "Last seen"] {
+        // The window repeats the header's toggle, labelled the same way.
+        assert!(full.iter().any(|t| t == "Less info"));
+        for text in ["COMPUTER DETAILS", "Reached via", "Last seen"] {
             assert!(!short.iter().any(|t| t == text), "{text}");
             assert!(full.iter().any(|t| t == text), "{text}");
         }
