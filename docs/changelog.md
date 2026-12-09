@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.2 — 2026-12-09
+
 - **Smaller, tighter window.** The role and the computer name share the header
   with the buttons (no "Stage Info" eyebrow), tabs fit their labels, tab
   headings lose their repeated eyebrow, and cards, buttons, spacing, IP
