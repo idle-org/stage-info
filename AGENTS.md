@@ -18,8 +18,8 @@ for users unless a task says otherwise. See `docs/plan.md`.
 - Keep demo data explicit, desktop pixels separate from active signal pixels,
   and preferences portable beside the executable.
 - The only local setting it changes is the Windows-only "Match signal to
-  desktop" (`src/platform/display_mode.rs`): keep its SDC_VALIDATE, session-only
-  apply, check of the signal really sent, and countdown restore.
+  desktop" (`src/platform/display_mode.rs`): keep its validation (CDS_TEST,
+  SDC_VALIDATE), session-only apply, check of the signal really sent, and countdown restore.
 - The only network change is the remote IPv4 change (`src/platform/net_change.rs`):
   Windows, elevated, opt-in, local consent, journal before applying, keep only
   when confirmed over the new address, otherwise restore (also at start-up).

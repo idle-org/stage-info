@@ -2,11 +2,17 @@
 //! size, so the graphics driver no longer scales the picture to a bigger or
 //! smaller signal ("Match signal to desktop").
 //!
-//! Windows only. The new path (identity scaling, a target mode chosen by
-//! Windows for the desktop size) is validated with `SDC_VALIDATE`, applied for
-//! the session only, checked against what the driver really sends, and either
-//! kept (saved by Windows) or restored after a confirmation countdown. The
-//! desktop size never changes.
+//! Windows only. Two ways are tried, each for the session only and each
+//! checked against what the driver really sends:
+//!
+//! 1. the output's own mode set again with "no driver scaling"
+//!    (`ChangeDisplaySettingsEx`, `DMDFO_DEFAULT`, tested with `CDS_TEST`):
+//!    the way the Windows and driver control panels do it;
+//! 2. the display configuration with identity scaling and the target mode
+//!    left to Windows, validated with `SDC_VALIDATE`.
+//!
+//! The change is then kept (saved by Windows) or restored after a
+//! confirmation countdown. The desktop size never changes.
 use crate::model::{Display, Pixels, Rotation};
 
 /// Whether this build can change output signals at all.
@@ -58,6 +64,19 @@ pub fn set_config_result(code: i32) -> Result<(), String> {
     }
 }
 
+/// Plain-language meaning of a `ChangeDisplaySettingsEx` result code.
+pub fn change_settings_result(code: i32) -> Result<(), String> {
+    match code {
+        0 => Ok(()),
+        1 => Err("Windows would need a restart for this signal".into()),
+        -2 => Err("The screen or graphics driver does not offer this signal size".into()),
+        -3 | -1 => Err("The graphics driver could not switch the output".into()),
+        -4 | -5 => Err("Windows rejected the request".into()),
+        -6 => Err("This output is part of a spanned (dual view) desktop".into()),
+        other => Err(format!("Windows refused the change (code {other})")),
+    }
+}
+
 /// A mode index after the mode at `removed` is taken out of the mode list:
 /// that mode becomes "none", later modes move down by one.
 pub fn reindex(index: u32, removed: u32) -> u32 {
@@ -84,7 +103,7 @@ pub struct Applied {
 
 #[cfg(windows)]
 mod native {
-    use super::{Applied, MODE_IDX_INVALID, reindex, set_config_result};
+    use super::{Applied, MODE_IDX_INVALID, change_settings_result, reindex, set_config_result};
     use crate::{
         model::Pixels,
         platform::windows::{Config, query_display_config, source_name},
@@ -95,6 +114,38 @@ mod native {
         SDC_USE_DATABASE_CURRENT, SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_VALIDATE,
         SET_DISPLAY_CONFIG_FLAGS, SetDisplayConfig,
     };
+    use windows::Win32::Graphics::Gdi::{
+        CDS_RESET, CDS_TEST, CDS_TYPE, ChangeDisplaySettingsExW, DEVMODEW, DM_DISPLAYFIXEDOUTPUT,
+        DMDFO_DEFAULT, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+    };
+    use windows::core::PCWSTR;
+
+    /// Way 1: set the output's current mode again, asking the driver not to
+    /// scale (`DMDFO_DEFAULT`), so it sends the desktop size itself.
+    fn unscaled_mode(source: &str) -> Result<(), String> {
+        let name: Vec<u16> = source.encode_utf16().chain(Some(0)).collect();
+        let device = PCWSTR(name.as_ptr());
+        let mut mode = DEVMODEW {
+            dmSize: u16::try_from(std::mem::size_of::<DEVMODEW>()).unwrap_or(u16::MAX),
+            ..Default::default()
+        };
+        // SAFETY: `name` is NUL-terminated and outlives the call; `mode` is a
+        // writable DEVMODEW whose dmSize is set.
+        if !unsafe { EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool() {
+            return Err(format!("Windows did not report the mode of {source}"));
+        }
+        // Only the scaling choice changes: size, rate, position stay.
+        mode.dmFields |= DM_DISPLAYFIXEDOUTPUT;
+        // Display devices use the display (second) variant of the union.
+        mode.Anonymous1.Anonymous2.dmDisplayFixedOutput = DMDFO_DEFAULT;
+        for flags in [CDS_TEST, CDS_TYPE(0) | CDS_RESET] {
+            // SAFETY: as above; no window or extra parameter is passed. Without
+            // CDS_UPDATEREGISTRY the change lasts for this session only.
+            let code = unsafe { ChangeDisplaySettingsExW(device, Some(&mode), None, flags, None) };
+            change_settings_result(code.0)?;
+        }
+        Ok(())
+    }
 
     fn set(config: &Config, flags: SET_DISPLAY_CONFIG_FLAGS) -> Result<(), String> {
         // SAFETY: both slices come from QueryDisplayConfig (possibly edited
@@ -171,50 +222,74 @@ mod native {
         (paths, modes)
     }
 
-    pub fn apply(source: &str, size: Pixels) -> Result<Applied, String> {
-        let previous = query_display_config()?;
-        let index = path_of(&previous, source)?;
+    /// Way 2: identity scaling with the target mode left to Windows.
+    fn identity_path(previous: &Config, index: usize) -> Result<(), String> {
         // Keep the refresh rate when Windows accepts it; otherwise let it choose.
         let mut refusal = String::new();
-        let mut chosen = None;
         for keep_rate in [true, false] {
-            let candidate = identity_config(&previous, index, keep_rate);
+            let candidate = identity_config(previous, index, keep_rate);
             match set(&candidate, SDC_VALIDATE | SDC_ALLOW_CHANGES) {
-                Ok(()) => {
-                    chosen = Some(candidate);
-                    break;
-                }
+                // Session only: nothing is saved until the user keeps it.
+                Ok(()) => return set(&candidate, SDC_APPLY | SDC_ALLOW_CHANGES),
                 Err(error) => refusal = error,
             }
         }
-        let candidate = chosen.ok_or(refusal)?;
-        // Session only: nothing is saved until the user keeps it.
-        set(&candidate, SDC_APPLY | SDC_ALLOW_CHANGES)?;
-        let now = query_display_config();
-        let sent = now
-            .as_ref()
+        Err(refusal)
+    }
+
+    /// The configuration now in effect, if `source` sends `size`; otherwise
+    /// what it sends.
+    fn sends(source: &str, size: Pixels) -> Result<Config, Option<Pixels>> {
+        let now = query_display_config().map_err(|_| None)?;
+        let sent = path_of(&now, source)
             .ok()
-            .and_then(|config| signal_of(config, path_of(config, source).ok()?));
-        match (now, sent) {
-            (Ok(applied), Some(sent)) if sent == size => Ok(Applied {
-                source: source.to_string(),
-                size,
-                previous,
-                applied,
-            }),
-            (_, sent) => {
-                let put_back = restore_config(&previous);
-                let what = sent.map_or_else(|| "an unknown size".to_string(), |s| s.to_string());
-                Err(format!(
-                    "the graphics driver sends {what} instead of {size}; {}",
-                    if put_back.is_ok() {
-                        "the previous signal was put back"
-                    } else {
-                        "check Windows display settings"
-                    }
-                ))
-            }
+            .and_then(|index| signal_of(&now, index));
+        if sent == Some(size) {
+            Ok(now)
+        } else {
+            Err(sent)
         }
+    }
+
+    pub fn apply(source: &str, size: Pixels) -> Result<Applied, String> {
+        let previous = query_display_config()?;
+        let index = path_of(&previous, source)?;
+        let mut outcomes = Vec::new();
+        for way in ["driver scaling off", "identity path"] {
+            let attempt = if way == "driver scaling off" {
+                unscaled_mode(source)
+            } else {
+                identity_path(&previous, index)
+            };
+            let outcome = match attempt {
+                Err(error) => error,
+                Ok(()) => match sends(source, size) {
+                    Ok(applied) => {
+                        return Ok(Applied {
+                            source: source.to_string(),
+                            size,
+                            previous,
+                            applied,
+                        });
+                    }
+                    Err(sent) => {
+                        // Put the previous layout back before the next way.
+                        let _ = restore_config(&previous);
+                        let what = sent.map_or_else(|| "an unknown size".into(), |s| s.to_string());
+                        format!("the graphics driver still sends {what}")
+                    }
+                },
+            };
+            outcomes.push(format!("{way}: {outcome}"));
+        }
+        let put_back = match sends(source, signal_of(&previous, index).unwrap_or(size)) {
+            Ok(_) => "the previous signal is in place",
+            Err(_) => "check Windows display settings",
+        };
+        Err(format!(
+            "could not make the output send {size} ({}); {put_back}",
+            outcomes.join("; ")
+        ))
     }
 
     fn restore_config(previous: &Config) -> Result<(), String> {
@@ -297,6 +372,23 @@ mod tests {
         assert_eq!(reindex(5, 5), MODE_IDX_INVALID);
         assert_eq!(reindex(6, 5), 5);
         assert_eq!(reindex(MODE_IDX_INVALID, 5), MODE_IDX_INVALID);
+    }
+
+    #[test]
+    fn change_settings_codes_are_readable() {
+        assert!(change_settings_result(0).is_ok());
+        assert!(change_settings_result(1).unwrap_err().contains("restart"));
+        assert!(
+            change_settings_result(-2)
+                .unwrap_err()
+                .contains("does not offer")
+        );
+        assert!(
+            change_settings_result(-6)
+                .unwrap_err()
+                .contains("dual view")
+        );
+        assert!(change_settings_result(-42).unwrap_err().contains("-42"));
     }
 
     #[test]

@@ -61,10 +61,14 @@ network change is the remote IPv4 change below.
 
 The single exception (Windows, requested by operators) is **Match signal to
 desktop**: when an output's desktop and active signal differ, make that output
-send the desktop's own size (identity scaling, a target mode Windows picks for
-it, the refresh rate kept when accepted), so the driver stops scaling. It never
+send the desktop's own size, so the driver stops scaling. Two ways are tried
+in order, each checked against the signal really sent: the output's own mode
+set again with driver scaling off (`ChangeDisplaySettingsEx`, `DMDFO_DEFAULT`,
+tested with `CDS_TEST`), then identity scaling with a target mode Windows picks
+(the refresh rate kept when accepted). The first was added in 0.10.1 because
+the second alone did not change the signal on the owner's hardware. It never
 changes the desktop, its position or other outputs; it is limited to local,
-non-duplicated, non-virtual outputs; it is validated with `SDC_VALIDATE`,
+non-duplicated, non-virtual outputs; it is validated (`CDS_TEST`, `SDC_VALIDATE`),
 applied without saving, checked against the signal really sent (put back at once
 otherwise), and saved only when the user keeps it within 15 s, otherwise (and on
 window close) restored. Other systems do not offer it. Until 0.9.0 the button
@@ -222,9 +226,9 @@ with its dropped value noted.
 Pure parts (target signal in signal orientation, mode re-indexing, eligibility,
 result-code messages) are tested on every host; the GUI flow is tested to end
 with a clear notice when Windows refuses. Windows clippy checks the
-`SetDisplayConfig` code. Not yet tested on real Windows hardware: a 1080p
-desktop on a 4K signal (does the driver pick a 1080p target mode with identity
-scaling?), a screen without that mode (refused or put back), a rotated output,
+`SetDisplayConfig` and `ChangeDisplaySettingsEx` code. On real hardware the
+identity-scaling way alone left the signal unchanged; not yet tested on real
+Windows hardware: the driver-scaling-off way on a 1080p desktop and 4K signal, a screen without that mode (refused or put back), a rotated output,
 59.94 Hz (refresh kept), the countdown restore, Keep surviving a reboot, and
 multi-GPU systems.
 

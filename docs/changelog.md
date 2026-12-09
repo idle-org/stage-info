@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Match signal to desktop tries another way.** It now first sets the
+  output's own mode again with the graphics driver's scaling turned off
+  (`ChangeDisplaySettingsEx` with `DMDFO_DEFAULT`, tested first, session only),
+  and only then the identity-scaling layout used before, which left the signal
+  unchanged on real hardware. Each way is checked against the signal really
+  sent; the error names what each gave. Keep, the countdown restore and the
+  desktop size are unchanged. Not yet confirmed on real hardware; a driver
+  control panel forcing GPU scaling can still override it.
+
 - **Less by default, Full info on request.** The window shows the essentials:
   addresses with their prefix (`/24`), one **Copy IP**, a short self-assigned
   warning, no "Connected" pill, short display and Machines cards. **Full info**

@@ -84,9 +84,12 @@ pixel for pixel. The desktop, its layout and its text size do not change; the
 screen, projector or switcher must accept that size. The screen may go dark for
 a moment, then a dialog asks **Keep this signal?** Click **Keep** within 15
 seconds, or the previous signal comes back by itself (also if the dialog is off
-screen or Stage Info closes). If the graphics driver sends something else than
-the desktop size, Stage Info puts the previous signal back at once and says what
-was sent. The button is unavailable for duplicated outputs, virtual or remote
+screen or Stage Info closes). Stage Info first turns the graphics driver's
+scaling off for that output (as the Windows and driver control panels do), and
+if the signal still differs, asks Windows for an unscaled layout. If the driver
+still sends something else than the desktop size, Stage Info puts the previous
+signal back at once and says what each way gave. If a driver control panel
+(NVIDIA, AMD, Intel) forces "GPU scaling", switch it to display scaling there. The button is unavailable for duplicated outputs, virtual or remote
 outputs, and with example data; change those in Windows display settings.
 
 ## 5. Other show computers — Machines
