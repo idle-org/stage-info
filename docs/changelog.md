@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Accept launch requests without asking.** Under **Let other machines ask to
+  start or restart these applications here**, **Accept their requests without
+  asking** covers every application allowed to start; the new **Auto-accept**
+  column in **Manage applications** chooses single applications. Such requests
+  skip the consent dialog (the requester sees "Accepted automatically", the
+  card shows the last one); the one-at-a-time and 5 s limits and the second
+  confirmation before ending an application that does not close still apply.
+  Never with example data, never for network changes. Preferences v5 adds
+  `auto_accept_remote_launch` and the applications' `auto_accept`; v4 files are
+  read unchanged, v5 files are not readable by 0.10.3 and earlier. Tested with
+  unit tests; not yet tried between two Windows PCs.
+
 ## v0.10.3 — 2026-12-09
 
 - **Let the driver scale to the screen's mode.** The reverse of Match signal to

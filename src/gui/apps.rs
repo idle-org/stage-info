@@ -54,6 +54,8 @@ pub(super) struct AppsUi {
     found: HashMap<String, Option<PathBuf>>,
     new_app: NewApp,
     manage_error: Option<String>,
+    /// The last request from another machine accepted without asking here.
+    auto_accepted: Option<String>,
     /// Requests sent to another machine: title and progress (outcome, finished).
     remote: Option<(String, Progress)>,
     /// Scroll the Overview to this section (screenshots).
@@ -73,6 +75,7 @@ impl Default for AppsUi {
             found: HashMap::new(),
             new_app: NewApp::default(),
             manage_error: None,
+            auto_accepted: None,
             remote: None,
             reveal: false,
         }
@@ -142,6 +145,22 @@ impl App {
         capabilities
     }
 
+    /// Whether a request is accepted without asking here: only launches of an
+    /// application allowed to start, while remote launch and its automatic
+    /// acceptance (for all, or for that application) are on. Never with demo data.
+    pub(super) fn auto_accepts(&self, action: &Action) -> bool {
+        let Action::AppLaunch { app, .. } = action else {
+            return false;
+        };
+        apps::LAUNCH_SUPPORTED
+            && !self.demo
+            && self.config.auto_accepts(app)
+            && self
+                .app_specs()
+                .iter()
+                .any(|s| s.id == *app && s.monitor && s.launchable)
+    }
+
     /// Local list (Overview): running applications, launch buttons, settings.
     pub(super) fn applications_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(10.0);
@@ -203,6 +222,13 @@ impl App {
                     }));
                 }
             });
+            if let Some(question) = &self.apps.auto_accepted {
+                ui.label(
+                    egui::RichText::new(format!("Accepted without asking: {question}"))
+                        .size(12.0)
+                        .color(MUTED),
+                );
+            }
         }
         ui.add_space(4.0);
         if ui
@@ -222,9 +248,26 @@ impl App {
                 )
                 .on_hover_text(
                     "Off by default. Only applications allowed to start from here, and each \
-                     request still needs someone here to accept it.",
+                     request still needs someone here to accept it unless chosen below.",
                 )
                 .changed();
+            ui.indent("auto-accept-remote-launch", |ui| {
+                changed |= ui
+                    .add_enabled(
+                        self.config.allow_remote_launch,
+                        egui::Checkbox::new(
+                            &mut self.config.auto_accept_remote_launch,
+                            "Accept their requests without asking (every application allowed to start)",
+                        ),
+                    )
+                    .on_hover_text(
+                        "Off by default. Anyone on this network can send a request and Stage Info \
+                         cannot verify who sent it. Ending an application that does not close \
+                         still asks here. To accept only some applications, tick them under \
+                         Auto-accept in Manage applications.",
+                    )
+                    .changed();
+            });
         }
         changed |= ui
             .checkbox(
@@ -304,6 +347,7 @@ impl App {
             id: config::custom_app_id(&form.name, &taken),
             monitor: true,
             launch: Some(false),
+            auto_accept: false,
             path: text(&form.path),
             name: text(&form.name),
             process: text(&form.process),
@@ -330,15 +374,16 @@ impl App {
         egui::Window::new(egui::RichText::new("Show applications").strong())
             .id(egui::Id::new("manage-applications"))
             .open(&mut open)
-            .default_size([780.0, 560.0])
-            .min_width(720.0)
+            .default_size([860.0, 560.0])
+            .min_width(800.0)
             .vscroll(true)
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
                         "Watched applications appear on this computer and on other machines when \
                          they run. Ticked under Start, they can be started and restarted from \
-                         here (Windows), and asked for by other machines when allowed. Leave \
+                         here (Windows), and asked for by other machines when allowed; ticked \
+                         under Auto-accept, those requests are accepted without asking. Leave \
                          Location empty to search beside Stage Info, Config Central, the program \
                          folders, Downloads, Documents and Desktop.",
                     )
@@ -347,11 +392,11 @@ impl App {
                 );
                 ui.add_space(6.0);
                 egui::Grid::new("applications-grid")
-                    .num_columns(5)
+                    .num_columns(6)
                     .spacing([10.0, 6.0])
                     .striped(true)
                     .show(ui, |ui| {
-                        for header in ["Watch", "Application", "Start", "Location", ""] {
+                        for header in ["Watch", "Application", "Start", "Auto-accept", "Location", ""] {
                             ui.label(egui::RichText::new(header).size(12.0).strong().color(MUTED));
                         }
                         ui.end_row();
@@ -388,6 +433,28 @@ impl App {
                                 .changed()
                             {
                                 self.config.app_setting(&spec.id).launch = Some(launch);
+                                changed = true;
+                            }
+                            let every = self.config.auto_accept_remote_launch;
+                            let mut auto = spec.auto_accept || every;
+                            if ui
+                                .add_enabled(
+                                    spec.monitor && spec.launchable && !every,
+                                    egui::Checkbox::new(&mut auto, ""),
+                                )
+                                .on_hover_text(
+                                    "Accept other machines' requests to start or restart it without \
+                                     asking here (when other machines may ask; see Show applications)",
+                                )
+                                .on_disabled_hover_text(if every {
+                                    "Every application allowed to start is accepted without asking \
+                                     (setting under Show applications)"
+                                } else {
+                                    "Only for applications ticked under Start"
+                                })
+                                .changed()
+                            {
+                                self.config.app_setting(&spec.id).auto_accept = auto;
                                 changed = true;
                             }
                             ui.vertical(|ui| {
@@ -636,29 +703,32 @@ impl App {
         });
         if let Some(incoming) = pending {
             active = true;
-            let mut decision = None;
-            egui::Window::new("Request from another machine")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.label(egui::RichText::new(incoming.question()).size(16.0));
-                    ui.label(
+            let auto = self.auto_accepts(&incoming.action);
+            let mut decision = auto.then_some(true);
+            if !auto {
+                egui::Window::new("Request from another machine")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        ui.label(egui::RichText::new(incoming.question()).size(16.0));
+                        ui.label(
                         egui::RichText::new(format!(
                             "Refused automatically in {} s. Stage Info cannot verify who sent it.",
                             incoming.seconds_left(Instant::now())
                         ))
                         .color(MUTED),
                     );
-                    ui.horizontal(|ui| {
-                        if ui.button("Accept").clicked() {
-                            decision = Some(true);
-                        }
-                        if ui.button("Refuse").clicked() {
-                            decision = Some(false);
-                        }
+                        ui.horizontal(|ui| {
+                            if ui.button("Accept").clicked() {
+                                decision = Some(true);
+                            }
+                            if ui.button("Refuse").clicked() {
+                                decision = Some(false);
+                            }
+                        });
                     });
-                });
+            }
             let accepted = match (decision, &self.discovery) {
                 (Some(accept), Some(discovery)) => discovery.state().inbox.decide(accept),
                 _ => None,
@@ -685,6 +755,13 @@ impl App {
                     Some(spec) => Ok(Job::launch(&spec, backend)),
                     None => Err("that application may no longer be started there"),
                 };
+                if auto {
+                    discovery.state().inbox.set(
+                        &incoming.id,
+                        Outcome::Working("Accepted automatically".into()),
+                    );
+                    self.apps.auto_accepted = Some(incoming.question());
+                }
                 match job {
                     Ok(job) => self.apps.job = Some((job, Some(incoming.id))),
                     Err(reason) => discovery
@@ -773,8 +850,11 @@ impl App {
                         format!("Ask {title} to start {name}?")
                     });
                     ui.label(
-                        egui::RichText::new("Someone at that computer must accept within 30 s.")
-                            .color(MUTED),
+                        egui::RichText::new(
+                            "Someone at that computer must accept within 30 s, unless it \
+                             accepts these requests without asking.",
+                        )
+                        .color(MUTED),
                     );
                     ui.horizontal(|ui| {
                         if ui.button("Send request").clicked() {
@@ -883,6 +963,44 @@ mod tests {
         let shared = app.shared_snapshot(&crate::model::Snapshot::default());
         assert_eq!(shared.launchable.is_empty(), !apps::LAUNCH_SUPPORTED);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn launch_requests_are_accepted_without_asking_only_when_chosen() {
+        let config = crate::config::Config {
+            sharing: false,
+            allow_remote_launch: true,
+            ..crate::config::Config::default()
+        };
+        let mut app = App::new(Ok(config), None, false);
+        let launch = |id: &str| Action::AppLaunch {
+            app: id.into(),
+            name: id.into(),
+            relaunch: true,
+        };
+        let pvm = launch(apps::PPT_VIDEO_MONITOR);
+        assert!(!app.auto_accepts(&pvm), "asks by default");
+        app.config.app_setting(apps::PPT_VIDEO_MONITOR).auto_accept = true;
+        assert_eq!(app.auto_accepts(&pvm), apps::LAUNCH_SUPPORTED);
+        // Not for an application that may not be started, nor for other requests.
+        app.config.app_setting("vlc").auto_accept = true;
+        assert!(!app.auto_accepts(&launch("vlc")));
+        app.config.auto_accept_remote_launch = true;
+        assert!(!app.auto_accepts(&launch("vlc")));
+        app.config.app_setting("vlc").launch = Some(true);
+        assert_eq!(app.auto_accepts(&launch("vlc")), apps::LAUNCH_SUPPORTED);
+        let ipv4 = Action::Ipv4Change {
+            if_index: 1,
+            adapter: "Ethernet".into(),
+            settings: crate::platform::net_change::parse_form(true, "", "", "", "").unwrap(),
+        };
+        assert!(!app.auto_accepts(&ipv4));
+        // Off with remote launch off, and never with example data.
+        app.config.allow_remote_launch = false;
+        assert!(!app.auto_accepts(&pvm));
+        app.config.allow_remote_launch = true;
+        app.demo = true;
+        assert!(!app.auto_accepts(&pvm));
     }
 
     #[test]

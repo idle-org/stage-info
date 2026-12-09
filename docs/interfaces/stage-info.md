@@ -1,29 +1,34 @@
-# Stage Info preferences v4
+# Stage Info preferences v5
 
 Optional UTF-8 JSON object, named `stage-info.json` beside the executable, or read
 from the exact `--config PATH` (relative paths resolve against the working directory).
-The canonical [v4 example](examples/stage-info-v4.json), [v3
+The canonical [v5 example](examples/stage-info-v5.json), [v4
+example](examples/stage-info-v4.json), [v3
 example](examples/stage-info-v3.json), [v2 example](examples/stage-info-v2.json) and [v1 example](examples/stage-info-v1.json)
 are exercised by Rust tests.
 
 | Field | Type | Meaning/default |
 | --- | --- | --- |
-| `version` | Required integer | `4`; `1`, `2` and `3` are migrated (below); any other value is rejected before interpreting fields |
-| `start_tab` | Optional string enum | `overview` (default), `network`, `displays`, `machines` or `computer` (v4 only) |
+| `version` | Required integer | `5`; `1` to `4` are migrated (below); any other value is rejected before interpreting fields |
+| `start_tab` | Optional string enum | `overview` (default), `network`, `displays`, `machines` or `computer` (v4 and later) |
 | `role` | Optional string | Machine role, e.g. `PowerPoint Main`; default empty (not set). At most 48 characters; control characters are removed and surrounding whitespace trimmed |
 | `sharing` | Optional boolean | Announce this computer and find other machines; default `true` |
 | `manual_peers` | Optional array of strings | Machines to check directly: `IP` or `IP:port` (IPv6 with port as `[addr]:port`; port 1–65535); at most 64; default empty |
 | `recent_roles` | Optional array of strings | Roles saved on this computer, most recent first, offered when editing the role; at most 12, each at most 48 characters; cleaned like `role`, case-insensitive duplicates removed; default empty. v3 and later |
 | `allow_remote_launch` | Optional boolean | Let other machines ask (with consent here) to start or restart the applications allowed to start (`launch`; by default PowerPoint Video Monitor); Windows only; default `false`. v3 and later |
+| `auto_accept_remote_launch` | Optional boolean | Accept those requests without asking here, for every application allowed to start; only while `allow_remote_launch` is on; default `false`. v5 only |
 | `share_app_titles` | Optional boolean | Share what show applications have open (the followed presentation name); default `false`. v3 and later |
 | `allow_remote_network_changes` | Optional boolean | Let other machines ask (with consent here) to change this computer's IPv4 settings; Windows only, and only offered while Stage Info runs as administrator; default `false`. v3 and later |
-| `applications` | Optional array of objects | Show applications to watch and start, and where they are; at most 64; default empty (the catalog's defaults). v4 only; see below |
+| `applications` | Optional array of objects | Show applications to watch and start, and where they are; at most 64; default empty (the catalog's defaults). v4 and later; see below |
 
 Each `applications` entry has `id` (required, 1–32 lowercase letters, digits or
 `-`, unique) and optional `monitor` (boolean, default `true`: report it when
 running), `launch` (boolean: offer start/restart; missing keeps the catalog
 default, which is `true` only for `powerpoint-video-monitor`, and `false` for
-added applications) and `path` (the executable's full path, 1–1024 characters
+added applications), `auto_accept` (boolean, default `false`, v5 only: accept
+other machines' requests to start or restart it without asking here, only while
+it may be started and `allow_remote_launch` is on; written only when `true`)
+and `path` (the executable's full path, 1–1024 characters
 without control characters; missing means search the usual places; when set,
 only that file is started). An `id` from the catalog (`powerpoint-video-monitor`,
 `powerpoint`, `mpc-hc`, `vlc`, `vmix`, `companion`, `obs`, `resolume`,
@@ -42,17 +47,19 @@ and missing versions are errors. A missing implicit file means defaults; a missi
 explicit file is an error. Read or validation errors are shown in the GUI, which
 opens with defaults and then never writes that file, so the original can be fixed.
 
-**Migration.** A v3 file has the same fields without `applications` (rejected
+**Migration.** A v4 file has the same fields without `auto_accept_remote_launch`
+and the applications' `auto_accept` (rejected there) and is read as v5 with
+both off. A v3 file has the same fields without `applications` (rejected
 there) and is read as v4 with an empty list. A v2 file has the same fields without `recent_roles`,
 `allow_remote_launch`, `share_app_titles` and `allow_remote_network_changes`
 (rejected there) and is read as v3 with an empty list. A v1 file (`version` and optional `start_tab` among `overview`,
 `network`, `displays`) is read as v2 with the new fields at their defaults. It is
-rewritten as v4 only when the user saves a change. v4 files are not readable by
-Stage Info 0.9.0 and earlier, v3 files not by 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
+rewritten as v5 only when the user saves a change. v5 files are not readable by
+Stage Info 0.10.3 and earlier, v4 files not by 0.9.0 and earlier, v3 files not by 0.8.9 and earlier, and v2 files not by 0.8.7 and earlier; they report
 an unsupported version.
 
 **Saving.** Setting the role, removing a recent role, switching sharing, and
-adding or removing a manual machine, and changes in **Manage applications** save immediately: pretty-printed v4 JSON with every field, written to
+adding or removing a manual machine, the Show applications settings and changes in **Manage applications** save immediately: pretty-printed v5 JSON with every field, written to
 `<name>.json.tmp` and renamed over the file. A failed save leaves the old file in
 place, keeps the change for the session and shows a notice. Tab changes are not
 saved. Serialization preserves field values, but not whitespace, key order or
@@ -218,7 +225,11 @@ sender with the `app-launch` capability and a lower minor offers only
 
 Requests change something on the target, so each needs **local consent**
 there: a dialog naming the requester (as it describes itself, plus its IP),
-auto-refused after 30 s. One request waits at a time, and a new one within 5 s
+auto-refused after 30 s. The one exception: the target's user may accept
+`app-launch` requests without asking (preferences `auto_accept_remote_launch`
+or an application's `auto_accept`); such a request goes straight to `working`
+with the detail "Accepted automatically". Nothing on the wire changes and the
+requester cannot tell in advance; `ipv4-change` always needs consent. One request waits at a time, and a new one within 5 s
 of the last is refused. Send them only to machines listing the capability.
 
 - `{"type":"app-launch","request_id":…,"application":"powerpoint-video-monitor",

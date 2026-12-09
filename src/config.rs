@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-pub const CURRENT_VERSION: u32 = 4;
+pub const CURRENT_VERSION: u32 = 5;
 /// Longest machine role, in characters.
 pub const ROLE_MAX_CHARS: usize = 48;
 /// Most manually added machines kept in the file.
@@ -66,6 +66,11 @@ pub struct AppSetting {
     /// (only PowerPoint Video Monitor); added applications default to off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<bool>,
+    /// Accept other machines' requests to start or restart it without asking
+    /// here (still only while it may be started and remote launch is on).
+    /// Config version 5 and later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_accept: bool,
     /// Where its executable is; `None` means search the usual places.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -200,6 +205,10 @@ pub struct Config {
     /// PowerPoint Video Monitor. Windows only; off by default.
     #[serde(default)]
     pub allow_remote_launch: bool,
+    /// Accept every such request without asking here, for all applications
+    /// allowed to start. Config version 5 and later; off by default.
+    #[serde(default)]
+    pub auto_accept_remote_launch: bool,
     /// Share what show applications have open (e.g. the presentation name).
     #[serde(default)]
     pub share_app_titles: bool,
@@ -231,6 +240,7 @@ impl Default for Config {
             manual_peers: Vec::new(),
             recent_roles: Vec::new(),
             allow_remote_launch: false,
+            auto_accept_remote_launch: false,
             share_app_titles: false,
             allow_remote_network_changes: false,
             applications: Vec::new(),
@@ -263,6 +273,26 @@ impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         // Check the version before interpreting any version-specific fields.
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if value
+            .get("version")
+            .and_then(serde_json::Value::as_u64)
+            .is_some_and(|v| v < 5)
+        {
+            // v4 → v5 migration: the same fields, without automatic acceptance.
+            if value.get("auto_accept_remote_launch").is_some() {
+                return Err("auto_accept_remote_launch needs config version 5".into());
+            }
+            let entries = value
+                .get("applications")
+                .and_then(serde_json::Value::as_array);
+            if entries
+                .into_iter()
+                .flatten()
+                .any(|a| a.get("auto_accept").is_some())
+            {
+                return Err("applications auto_accept needs config version 5".into());
+            }
+        }
         let mut config = match value.get("version").and_then(serde_json::Value::as_u64) {
             Some(1) => {
                 // v1 → v2 migration: keep the start tab, new fields take defaults.
@@ -299,7 +329,7 @@ impl Config {
                 }
                 serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?
             }
-            Some(4) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
+            Some(4 | 5) => serde_json::from_value::<Self>(value).map_err(|e| e.to_string())?,
             Some(version) => {
                 return Err(format!(
                     "Unsupported config version {version}; expected 1 to {CURRENT_VERSION}"
@@ -307,9 +337,7 @@ impl Config {
             }
             None => return Err("Config needs an integer version field".into()),
         };
-        if config.start_tab == Tab::Computer
-            && value_version(text).is_some_and(|version| version < 4)
-        {
+        if config.start_tab == Tab::Computer && value_version(text).is_some_and(|v| v < 4) {
             return Err("start_tab \"computer\" needs config version 4".into());
         }
         if config.role.chars().count() > ROLE_MAX_CHARS {
@@ -365,6 +393,18 @@ impl Config {
             .retain(|r| !r.eq_ignore_ascii_case(role.trim()));
     }
 
+    /// Whether a request from another machine to start or restart this
+    /// application is accepted without asking here: remote launch must be on,
+    /// and the application allowed to start (checked by the caller).
+    pub fn auto_accepts(&self, id: &str) -> bool {
+        self.allow_remote_launch
+            && (self.auto_accept_remote_launch
+                || self
+                    .applications
+                    .iter()
+                    .any(|a| a.id == id && a.auto_accept))
+    }
+
     /// The settings entry for an application, created when missing.
     pub fn app_setting(&mut self, id: &str) -> &mut AppSetting {
         let index = match self.applications.iter().position(|a| a.id == id) {
@@ -387,6 +427,7 @@ impl Config {
             crate::platform::apps::entry(&a.id).is_none()
                 || !a.monitor
                 || a.launch.is_some()
+                || a.auto_accept
                 || a.path.is_some()
         });
     }

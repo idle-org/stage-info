@@ -122,7 +122,8 @@ pympress, Zoom), plus any you add, on its card and on the Overview. **Manage
 applications…** chooses which are watched, which may be started, and where each
 is. On Windows, allowed applications (by default PowerPoint Video Monitor) can
 be started or restarted, locally or from another machine when that machine
-allows it and someone there accepts. Detection uses a process snapshot
+allows it and someone there accepts (or it accepts those requests without
+asking, for all or chosen applications). Detection uses a process snapshot
 (Windows) or `/proc` (Linux); macOS reports it unavailable. See the
 [manual](manual.md#show-applications).
 

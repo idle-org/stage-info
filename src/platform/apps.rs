@@ -195,6 +195,9 @@ pub struct AppSpec {
     pub monitor: bool,
     /// Offered to start and restart (locally, and remotely with consent).
     pub launchable: bool,
+    /// Other machines' requests for it are accepted without asking here
+    /// (its own setting; see `Config::auto_accepts`).
+    pub auto_accept: bool,
     /// Where the user says the executable is; `None` means search.
     pub path: Option<PathBuf>,
     /// Added by the user rather than from the catalog.
@@ -213,6 +216,7 @@ impl AppSpec {
             health: entry.health,
             monitor: true,
             launchable: entry.launchable,
+            auto_accept: false,
             path: None,
             custom: false,
         }
@@ -245,6 +249,7 @@ impl AppSpec {
             health: None,
             monitor: setting.monitor,
             launchable: setting.launch.unwrap_or(false),
+            auto_accept: setting.auto_accept,
             path: setting.path.as_deref().map(PathBuf::from),
             custom: true,
         })
@@ -266,6 +271,7 @@ pub fn specs(settings: &[AppSetting]) -> Vec<AppSpec> {
             if let Some(setting) = settings.iter().find(|s| s.id == entry.id) {
                 spec.monitor = setting.monitor;
                 spec.launchable = setting.launch.unwrap_or(entry.launchable);
+                spec.auto_accept = setting.auto_accept;
                 spec.path = setting.path.as_deref().map(PathBuf::from);
             }
             spec

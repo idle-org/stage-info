@@ -141,7 +141,8 @@ Each computer reports which show applications are open: PowerPoint, PowerPoint
 Video Monitor, VLC, MPC-HC, vMix, OBS, Companion, Resolume, ProPresenter, Zoom…
 Add your own software, choose what to watch, and tell Stage Info where each
 program is. On Windows, **PowerPoint Video Monitor** (or any program you allow)
-can be started or restarted from here.
+can be started or restarted from here, or from another machine: someone there
+accepts, or, if you choose, those requests are accepted without asking.
 
 ### 📋 Hand it over in one click
 

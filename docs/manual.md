@@ -149,6 +149,9 @@ starts:
 - **Watch**: untick to hide an application, here and on other machines.
 - **Start**: tick to offer **Start …** and **Restart …** for it (Windows). By
   default only PowerPoint Video Monitor has it.
+- **Auto-accept**: tick to accept other machines' requests to start or restart
+  it without the dialog (below). Only for applications ticked under Start; off
+  by default.
 - **Location**: where its program is, for example
   `D:\Show\powerpoint-video-monitor.exe`. Leave it empty to let Stage Info
   search (below). **Find** searches now and **Use** saves what it found. A
@@ -175,7 +178,17 @@ machines ask to start or restart these applications here** on that computer
 (off by default). Its card then offers **Start …** or **Restart …** for each
 application allowed to start there; the request shows
 a dialog on that computer, and nothing happens unless someone there clicks
-**Accept** within 30 s. The requesting window follows each step. Open
+**Accept** within 30 s. The requesting window follows each step.
+
+To skip that dialog, for example on an unattended playback PC, tick **Accept
+their requests without asking** under that setting (every application allowed
+to start), or tick only some applications under **Auto-accept** in **Manage
+applications**. The request is then carried out at once, and the card shows
+the last one accepted this way. Anyone on the network can send such a request
+and Stage Info cannot verify who sent it, so turn this on only on a show
+network you trust. Ending an application that does not close still asks at
+that computer, and the one-request-at-a-time and 5 s limits still apply.
+Network changes always need someone to accept. Open
 presentation names are only shared when **Share open presentation names with
 other machines** is ticked.
 

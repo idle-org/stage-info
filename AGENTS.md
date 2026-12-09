@@ -44,7 +44,9 @@ for users unless a task says otherwise. See `docs/plan.md`.
   owned and documented by `beffroi-tools`
   (`docs/interfaces/powerpoint-video-status.md` there); link to it, do not copy it.
 - Anything another machine asks goes through `src/discovery/requests.rs`:
-  opt-in setting, capability, and local consent on the target.
+  opt-in setting, capability, and local consent on the target. The only
+  exception is the opt-in "accept without asking" for application launch
+  requests (all allowed applications or chosen ones); never for network changes.
 
 ## Repository layout
 

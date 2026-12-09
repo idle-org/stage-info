@@ -30,7 +30,11 @@ only after a second confirmation; status-only entries are never closed. Other
 machines may request only the applications the target allows to start (it
 shares that list, protocol 2 minor 3), only when the target's off-by-default setting is on,
 and only after **local consent** on the target (30 s dialog, one request at a
-time, 5 s rate limit), because discovery has no authentication. Open file names
+time, 5 s rate limit), because discovery has no authentication. The owner
+added an opt-in exception: the target's user may accept launch requests without
+asking, for every application allowed to start or for chosen ones (preferences
+v5); limits and the second confirmation before ending a process still apply,
+and network changes always need consent. Open file names
 (the followed presentation) are shared only with the opt-in setting. The
 consent/request mechanism (`discovery/requests.rs`) is the one the remote IP
 change reuses.

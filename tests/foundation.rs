@@ -197,7 +197,7 @@ fn versioned_config_contract() {
     let example = include_str!("../docs/interfaces/examples/stage-info-v1.json");
     let config = Config::parse(example).unwrap();
     assert_eq!(config.start_tab, Tab::Overview);
-    assert_eq!(config.version, 4);
+    assert_eq!(config.version, 5);
     assert_eq!(config.role, "");
     assert!(config.sharing);
     assert!(config.manual_peers.is_empty());
@@ -207,7 +207,7 @@ fn versioned_config_contract() {
     let config = Config::parse(example).unwrap();
     assert_eq!(
         (config.version, config.role.as_str()),
-        (4, "PowerPoint Main")
+        (5, "PowerPoint Main")
     );
     assert!(config.recent_roles.is_empty());
     assert!(Config::parse(r#"{"version":2,"recent_roles":["A"]}"#).is_err());
@@ -258,10 +258,46 @@ fn versioned_config_contract() {
         Tab::Computer
     );
     assert!(Config::parse(r#"{"version":3,"start_tab":"computer"}"#).is_err());
+    // v4 files migrate unchanged, without automatic acceptance.
+    let config = Config::parse(include_str!(
+        "../docs/interfaces/examples/stage-info-v4.json"
+    ))
+    .unwrap();
+    assert!(!config.auto_accepts("powerpoint-video-monitor"));
+    for too_old in [
+        r#"{"version":4,"auto_accept_remote_launch":false}"#,
+        r#"{"version":4,"applications":[{"id":"vlc","auto_accept":true}]}"#,
+        r#"{"version":3,"auto_accept_remote_launch":true}"#,
+    ] {
+        assert!(
+            Config::parse(too_old)
+                .unwrap_err()
+                .contains("needs config version 5"),
+            "{too_old}"
+        );
+    }
+    let example = include_str!("../docs/interfaces/examples/stage-info-v5.json");
+    let config = Config::parse(example).unwrap();
+    assert!(!config.auto_accept_remote_launch);
+    assert!(config.auto_accepts("powerpoint-video-monitor"));
+    assert!(!config.auto_accepts("vlc"));
+    let specs = stage_info::platform::apps::specs(&config.applications);
     assert!(
-        Config::parse(r#"{"version":5,"new_field":true}"#)
+        specs
+            .iter()
+            .any(|s| s.id == "powerpoint-video-monitor" && s.auto_accept)
+    );
+    let saved = serde_json::to_string_pretty(&config).unwrap() + "\n";
+    assert_eq!(saved, example, "the example is what Stage Info writes");
+    let mut every = config.clone();
+    every.auto_accept_remote_launch = true;
+    assert!(every.auto_accepts("vlc"));
+    every.allow_remote_launch = false;
+    assert!(!every.auto_accepts("powerpoint-video-monitor"));
+    assert!(
+        Config::parse(r#"{"version":6,"new_field":true}"#)
             .unwrap_err()
-            .contains("Unsupported config version 5")
+            .contains("Unsupported config version 6")
     );
     assert_eq!(
         Config::parse(r#"{"version":2,"role":"  Timer \t"}"#)
@@ -326,7 +362,7 @@ fn versioned_config_contract() {
 }
 
 #[test]
-fn explicit_saves_write_version_4_and_replace_atomically() {
+fn explicit_saves_write_version_5_and_replace_atomically() {
     let dir = std::env::temp_dir().join(format!("stage-info-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("stage-info.json");
@@ -336,7 +372,7 @@ fn explicit_saves_write_version_4_and_replace_atomically() {
     config.manual_peers.push("10.0.0.9".into());
     config.save(&path).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("\"version\": 4") && saved.contains("PC Video 1"));
+    assert!(saved.contains("\"version\": 5") && saved.contains("PC Video 1"));
     let reloaded = Config::load(&path, true).unwrap();
     assert_eq!(reloaded.start_tab, Tab::Displays);
     assert_eq!(reloaded, config);

@@ -1,0 +1,43 @@
+{
+  "version": 5,
+  "start_tab": "overview",
+  "role": "PowerPoint Main",
+  "sharing": true,
+  "manual_peers": [
+    "192.0.2.21",
+    "198.51.100.7:47475"
+  ],
+  "recent_roles": [
+    "PowerPoint Main",
+    "PC Video 1"
+  ],
+  "allow_remote_launch": true,
+  "auto_accept_remote_launch": false,
+  "share_app_titles": false,
+  "allow_remote_network_changes": false,
+  "applications": [
+    {
+      "id": "powerpoint-video-monitor",
+      "monitor": true,
+      "auto_accept": true,
+      "path": "D:\\Show\\powerpoint-video-monitor\\powerpoint-video-monitor.exe"
+    },
+    {
+      "id": "zoom",
+      "monitor": false
+    },
+    {
+      "id": "vlc",
+      "monitor": true,
+      "launch": true
+    },
+    {
+      "id": "custom-millumin",
+      "monitor": true,
+      "launch": true,
+      "path": "C:\\Program Files\\Millumin\\Millumin.exe",
+      "name": "Millumin",
+      "category": "playback"
+    }
+  ]
+}
