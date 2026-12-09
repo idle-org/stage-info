@@ -34,3 +34,28 @@ to update its executable. Fonts stay embedded in the Rust binary. The helper doe
 Gatekeeper, sign bundles, register file associations, or make a binary for
 another CPU/OS runnable. No timing values, numeric precision or user-data
 migration applies to this format.
+
+## Sign-in startup entry
+
+**Start Stage Info when I sign in** (Computer tab, `src/platform/autostart.rs`)
+writes one per-user entry when ticked and removes it when unticked. It needs no
+administrator rights and changes nothing else.
+
+| System | Entry | Content |
+| --- | --- | --- |
+| Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Stage Info` (`REG_SZ`) | the quoted executable path, e.g. `"C:\Show\stage-info.exe"` |
+| Linux, BSD | `$XDG_CONFIG_HOME/autostart/stage-info.desktop` (`~/.config/autostart` when unset or relative) | Desktop Entry: `Type=Application`, `Name=Stage Info`, `Comment`, quoted `Exec` (Desktop Entry escaping, `%` doubled), `Terminal=false`, `X-GNOME-Autostart-enabled=true` |
+| macOS | `~/Library/LaunchAgents/com.beffroi.stage-info.plist` | XML plist: `Label`, `ProgramArguments` (the executable only), `RunAtLoad=true`, `ProcessType=Interactive` |
+
+Reading: the entry is **on** when it starts this executable (Windows compares
+case-insensitively), **off** when absent, **switched off** when Task Manager
+disabled it (first byte of the `StartupApproved\Run` value is odd), the desktop
+file has `Hidden=true` or `X-GNOME-Autostart-enabled=false`, or the plist has
+`Disabled=true`, and **another copy** when it starts a different path (a
+portable folder that moved). Turning it on rewrites the whole entry for this
+executable and, on Windows, deletes the `StartupApproved` value so Task Manager
+shows it enabled again. Files are written to a `.tmp` sibling and renamed.
+There are no arguments, so the preferences file beside the executable is used;
+`--config` is not carried over. There is no version field: the entry follows
+each system's convention, and a later Stage Info recognises an entry by the
+executable it starts. Never written with example data.

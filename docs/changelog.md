@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Start Stage Info when I sign in.** A switch on the Computer tab adds or
+  removes a per-user startup entry: the `Run` registry value on Windows
+  (also undoing "Disabled" in Task Manager), an XDG autostart file on Linux and
+  BSD, a launch agent on macOS. It notices an entry that starts a moved copy or
+  was switched off and offers to fix it. Tested by writing, reading and removing
+  the entry on Linux and in Wine's registry; macOS only type-checked.
+
 - **Fix: Match signal to desktop always said the output was "no longer an
   active output".** The display's source is shown without Windows' `\\.\`
   prefix (`DISPLAY2`) but was compared with the full name (`\\.\DISPLAY2`),

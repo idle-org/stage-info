@@ -17,9 +17,13 @@ for users unless a task says otherwise. See `docs/plan.md`.
   tested on every host. Collection runs off the UI thread with per-section errors.
 - Keep demo data explicit, desktop pixels separate from active signal pixels,
   and preferences portable beside the executable.
-- The only local setting it changes is the Windows-only "Match signal to
+- The only system setting it changes, besides the startup entry below, is the
+  Windows-only "Match signal to
   desktop" (`src/platform/display_mode.rs`): keep its validation (CDS_TEST,
   SDC_VALIDATE), session-only apply, check of the signal really sent, and countdown restore.
+- "Start Stage Info when I sign in" (`src/platform/autostart.rs`) writes or
+  removes one per-user startup entry, only on the user's click, never with
+  demo data (format in `docs/interfaces/desktop-launchers.md`).
 - The only network change is the remote IPv4 change (`src/platform/net_change.rs`):
   Windows, elevated, opt-in, local consent, journal before applying, keep only
   when confirmed over the new address, otherwise restore (also at start-up).

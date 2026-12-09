@@ -5,6 +5,7 @@
 use crate::model::Snapshot;
 
 pub mod apps;
+pub mod autostart;
 pub mod classify;
 pub mod display_mode;
 pub mod net_change;

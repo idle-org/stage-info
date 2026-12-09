@@ -99,6 +99,9 @@ pub struct App {
     display_match: display_match::DisplayMatch,
     apps: apps::AppsUi,
     net: net_change::NetChangeUi,
+    /// Sign-in startup entry as last read; `None` until the Computer tab
+    /// is shown. Never read or changed with demo data.
+    startup: Option<Result<platform::autostart::Status, String>>,
 }
 
 impl App {
@@ -130,6 +133,7 @@ impl App {
             display_match: display_match::DisplayMatch::default(),
             apps: apps::AppsUi::default(),
             net: net_change::NetChangeUi::default(),
+            startup: None,
         };
         // Before anything else: undo a network change that was never confirmed.
         app.restore_network_journal();
@@ -1529,6 +1533,68 @@ impl App {
         rows.extend(system_rows(self.snapshot.system.as_ref()));
         rows.push(("Stage Info", env!("CARGO_PKG_VERSION").into()));
         card(ui, |ui| detail_grid(ui, "computer-facts", &rows));
+        ui.add_space(10.0);
+        self.startup_card(ui);
+    }
+
+    /// "Start Stage Info when I sign in": adds or removes the per-user
+    /// startup entry (`platform::autostart`) on the user's click only.
+    fn startup_card(&mut self, ui: &mut egui::Ui) {
+        use platform::autostart::{self, Status};
+        if !autostart::SUPPORTED {
+            return;
+        }
+        if self.startup.is_none() && !self.demo {
+            self.startup = Some(autostart::status());
+        }
+        card(ui, |ui| {
+            let status = self.startup.clone();
+            let mut on = matches!(status, Some(Ok(Status::On)));
+            let toggle = ui
+                .add_enabled(
+                    !self.demo && matches!(status, Some(Ok(_))),
+                    egui::Checkbox::new(
+                        &mut on,
+                        egui::RichText::new("Start Stage Info when I sign in").strong(),
+                    ),
+                )
+                .on_hover_text(
+                    "Adds Stage Info to this user's startup programs; untick to remove it",
+                )
+                .on_disabled_hover_text(if self.demo {
+                    "Not with example data"
+                } else {
+                    "The startup entry could not be read"
+                });
+            if toggle.changed() {
+                self.startup = Some(if on {
+                    autostart::enable()
+                } else {
+                    autostart::disable()
+                });
+            }
+            match &self.startup {
+                Some(Ok(Status::On | Status::Off)) | None => {}
+                Some(Ok(status @ (Status::Disabled | Status::Elsewhere(_)))) => {
+                    ui.label(
+                        egui::RichText::new(status.label())
+                            .size(12.0)
+                            .color(WARNING),
+                    );
+                    let fix = if matches!(status, Status::Disabled) {
+                        "Turn it back on"
+                    } else {
+                        "Start this copy instead"
+                    };
+                    if ui.button(fix).clicked() {
+                        self.startup = Some(autostart::enable());
+                    }
+                }
+                Some(Err(error)) => {
+                    ui.label(egui::RichText::new(error).size(12.0).color(WARNING));
+                }
+            }
+        });
     }
 }
 
@@ -1714,6 +1780,7 @@ mod tests {
             capture: None,
             display_match: display_match::DisplayMatch::default(),
             net: net_change::NetChangeUi::default(),
+            startup: None,
             apps: apps::AppsUi::default(),
         }
     }

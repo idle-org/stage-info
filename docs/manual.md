@@ -202,7 +202,14 @@ system and version (for example *Windows 11 Pro 24H2 (build 26100.2605)*), time
 since it started, power (mains or battery, with the charge), the default sound
 output, and the Stage Info version. Other machines see the same in their
 details window, and **Copy summary** adds it as a `COMPUTER` block. A value
-that cannot be read says *unavailable*. On Linux the sound output comes from
+that cannot be read says *unavailable*.
+
+**Start Stage Info when I sign in** (below) makes Stage Info open by itself
+when this user signs in; untick it to stop. It changes only this user's
+startup programs (Windows: the same list as Task Manager → Startup apps).
+If the portable folder moved, it says the entry starts another copy:
+**Start this copy instead** fixes it. If Task Manager switched it off,
+**Turn it back on**. On Linux the sound output comes from
 `pactl` (PulseAudio or PipeWire) when installed; macOS shows no sound output.
 
 ## Command line
