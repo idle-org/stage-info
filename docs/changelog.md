@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Less by default, Full info on request.** The window shows the essentials:
+  addresses with their prefix (`/24`), one **Copy IP**, a short self-assigned
+  warning, no "Connected" pill, short display and Machines cards. **Full info**
+  in the header (session only) brings back masks, **Copy mask**, address
+  origins, adapter descriptions, detail rows, explanations, the Stage Info
+  version and discovery channels. **Copy summary** and other machines' details
+  windows are unchanged.
+- **One box when desktop and signal are identical.** A display whose desktop
+  and signal have the same size shows a single **Resolution** box and no
+  "Matching" pill; rotation is now a pill.
+
 ## v0.10.0 — 2026-12-09
 
 - **Computer tab.** Operating system and version, uptime, power (mains or

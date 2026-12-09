@@ -31,19 +31,27 @@ every other Stage Info screen on the network. **Edit role** changes it.
 ![Overview](images/01-overview.png)
 
 Each connected cable or Wi-Fi network has a card with its IPv4 addresses in large
-type and the netmask below. **Copy IP** and **Copy mask** copy only that value.
-An amber line under an adapter means it gave itself a 169.254.x.x address: no
-DHCP server answered, so check the cable, the switch or set a manual address.
+type and the prefix length beside them (`/24`). **Copy IP** copies only the
+address. An amber line under an adapter means it gave itself a 169.254.x.x
+address: no DHCP server answered, so check the cable, the switch or set a manual
+address.
+
+Stage Info shows only the essentials by default. **Full info** (in the header)
+adds everything else in every tab: the full netmask and **Copy mask**, how each
+address was set, adapter descriptions, the Network and Displays detail rows,
+explanations, and on the Machines tab the Stage Info version and how each
+machine was found. **Less info** goes back. The choice lasts until Stage Info
+closes.
 
 **Refresh now** (F5) reads everything again. **Copy summary** (Ctrl+Shift+C)
-copies all information as text for a chat or handover.
+copies all information as text for a chat or handover, whatever is shown.
 
 ## 3. Every adapter — Network
 
 ![Network tab](images/04-network.png)
 
-The Network tab lists every adapter with IPv6, gateway, DNS, DHCP or manual
-setup, link speed and MAC address. Virtual and VPN adapters follow the connected
+The Network tab lists every adapter; with **Full info** each card adds IPv6,
+gateway, DNS, DHCP or manual setup, link speed and MAC address. Virtual and VPN adapters follow the connected
 ones. Unplugged or switched-off adapters are hidden: click **Show N disconnected
 connections** to see them, and **Hide** to tuck them away again.
 
@@ -53,13 +61,15 @@ connections** to see them, and **Hide** to tuck them away again.
 
 ![Displays tab](images/06-displays.png)
 
-Each output has two boxes: **Desktop**, the canvas Windows draws, and **Active
-signal**, what actually leaves the computer, with the exact refresh rate
-(59.94 Hz is not 60 Hz) and progressive/interlaced scan. When they differ, the
-card says so and names the scaling: the graphics driver is resizing the picture,
-which often explains a soft image at a projector or switcher. Matching outputs
-and duplicated (cloned) outputs are labelled. **More details** also shows
-**Screen prefers (EDID)**: the mode the screen itself asks for (its preferred
+When the desktop and the signal have the same size, the card shows one
+**Resolution** box with the exact refresh rate (59.94 Hz is not 60 Hz) and
+progressive/interlaced scan. Otherwise it has two boxes: **Desktop**, the canvas
+Windows draws, and **Active signal**, what actually leaves the computer, with
+the card marked **Signal differs** and the scaling named: the graphics driver
+is resizing the picture, which often explains a soft image at a projector or
+switcher. Duplicated (cloned) and rotated outputs are labelled. **Full info**
+adds the detail rows (type, source, position, OS and GPU scaling, HDR, colour
+depth) and **Screen prefers (EDID)**: the mode the screen itself asks for (its preferred
 timing), read from the screen. It is only a preference, never what is sent.
 
 On macOS the card shows the desktop in pixels (the framebuffer, for example

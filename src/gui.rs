@@ -92,6 +92,9 @@ pub struct App {
     machines: machines::MachinesUi,
     /// Network tab: list adapters whose link is down. Session only.
     show_disconnected: bool,
+    /// Show every detail (descriptions, masks, detail grids). Session only;
+    /// off by default so the essentials stand out.
+    full_info: bool,
     capture: Option<capture::Capture>,
     display_match: display_match::DisplayMatch,
     apps: apps::AppsUi,
@@ -122,6 +125,7 @@ impl App {
             discovery: None,
             machines: machines::MachinesUi::default(),
             show_disconnected: false,
+            full_info: false,
             capture: None,
             display_match: display_match::DisplayMatch::default(),
             apps: apps::AppsUi::default(),
@@ -343,6 +347,7 @@ impl App {
             }
         });
 
+        set_full_info(ctx, self.full_info);
         egui::TopBottomPanel::top("header")
             .frame(
                 egui::Frame::new()
@@ -396,7 +401,7 @@ impl App {
                         }
                         match self.tab {
                             Tab::Overview => {
-                                overview(ui, &self.snapshot, offer, &mut actions);
+                                overview(ui, &self.snapshot, self.full_info, offer, &mut actions);
                                 self.applications_section(ui);
                                 self.machines_strip(ui, &mut actions);
                             }
@@ -406,14 +411,19 @@ impl App {
                                 network_details(
                                     ui,
                                     &self.snapshot,
+                                    self.full_info,
                                     &mut self.show_disconnected,
                                     &mut actions,
                                 );
                                 self.network_change_setting(ui);
                             }
-                            Tab::Displays => {
-                                display_details(ui, &self.snapshot, offer, &mut actions)
-                            }
+                            Tab::Displays => display_details(
+                                ui,
+                                &self.snapshot,
+                                self.full_info,
+                                offer,
+                                &mut actions,
+                            ),
                         }
                     });
             });
@@ -652,6 +662,25 @@ impl App {
         {
             self.refresh();
         }
+        let label = if self.full_info {
+            "Less info"
+        } else {
+            "Full info"
+        };
+        if ui
+            .add_sized(
+                [104.0, 38.0],
+                egui::Button::new(label).selected(self.full_info),
+            )
+            .on_hover_text(if self.full_info {
+                "Show only the essentials"
+            } else {
+                "Show every detail: masks, gateways, DNS, scaling, explanations"
+            })
+            .clicked()
+        {
+            self.full_info = !self.full_info;
+        }
         if ui
             .add_sized([128.0, 38.0], egui::Button::new("Copy summary"))
             .on_hover_text("Copy all information as plain text (Ctrl+Shift+C)")
@@ -812,6 +841,21 @@ fn banner(ui: &mut egui::Ui, color: egui::Color32, title: &str, message: &str) {
     ui.add_space(6.0);
 }
 
+const FULL_INFO: &str = "full-info";
+
+/// Publish the "Full info" choice for this frame's free drawing functions.
+fn set_full_info(ctx: &egui::Context, full: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(FULL_INFO), full));
+}
+
+/// Whether "Full info" is on (off when nothing was published, e.g. in tests).
+pub(super) fn full_info(ui: &egui::Ui) -> bool {
+    ui.ctx()
+        .data(|d| d.get_temp::<bool>(egui::Id::new(FULL_INFO)))
+        .unwrap_or(false)
+}
+
+/// Tab heading; the explanation only shows with "Full info".
 fn section_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, description: &str) {
     ui.label(
         egui::RichText::new(eyebrow)
@@ -820,7 +864,9 @@ fn section_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, description: &
             .color(ACCENT),
     );
     ui.label(egui::RichText::new(title).size(21.0).strong());
-    ui.label(egui::RichText::new(description).color(MUTED));
+    if full_info(ui) && !description.is_empty() {
+        ui.label(egui::RichText::new(description).color(MUTED));
+    }
     ui.add_space(6.0);
 }
 
@@ -842,6 +888,7 @@ fn collection_heading(ui: &mut egui::Ui, title: &str, count: Option<usize>) -> e
 fn overview(
     ui: &mut egui::Ui,
     s: &Snapshot,
+    full: bool,
     offer: Option<display_match::MatchOffer>,
     actions: &mut Actions,
 ) {
@@ -862,7 +909,7 @@ fn overview(
                 );
             }
             for network in main {
-                network_card(ui, network, false, actions);
+                network_card(ui, network, full, actions);
             }
             if !other.is_empty() {
                 let text = format!(
@@ -887,7 +934,7 @@ fn overview(
         }
         Ok(displays) => {
             collection_heading(ui, "CONNECTED DISPLAYS", Some(displays.len()));
-            display_cards(ui, displays, false, offer, actions);
+            display_cards(ui, displays, full, offer, actions);
         }
     }
 }
@@ -897,6 +944,7 @@ fn overview(
 fn network_details(
     ui: &mut egui::Ui,
     s: &Snapshot,
+    full: bool,
     show_disconnected: &mut bool,
     actions: &mut Actions,
 ) {
@@ -922,7 +970,7 @@ fn network_details(
         );
         return;
     }
-    network_list(ui, networks, show_disconnected, actions);
+    network_list(ui, networks, full, show_disconnected, actions);
 }
 
 const REVEAL_DISCONNECTED: &str = "reveal-disconnected";
@@ -937,6 +985,7 @@ fn reveal_disconnected(ctx: &egui::Context) {
 fn network_list(
     ui: &mut egui::Ui,
     networks: &[Network],
+    detailed: bool,
     show_disconnected: &mut bool,
     actions: &mut Actions,
 ) {
@@ -947,14 +996,14 @@ fn network_list(
     if !main.is_empty() {
         collection_heading(ui, "CONNECTED ADAPTERS", Some(main.len()));
         for network in main {
-            network_card(ui, network, true, actions);
+            network_card(ui, network, detailed, actions);
         }
     }
     if !virtual_up.is_empty() {
         ui.add_space(8.0);
         collection_heading(ui, "VIRTUAL AND VPN", Some(virtual_up.len()));
         for network in virtual_up {
-            network_card(ui, network, true, actions);
+            network_card(ui, network, detailed, actions);
         }
     }
     if disconnected.is_empty() {
@@ -990,7 +1039,7 @@ fn network_list(
             heading.scroll_to_me(Some(egui::Align::TOP));
         }
         for network in disconnected {
-            network_card(ui, network, true, actions);
+            network_card(ui, network, detailed, actions);
         }
     }
 }
@@ -1005,7 +1054,10 @@ fn network_card(ui: &mut egui::Ui, network: &Network, detailed: bool, actions: &
                 LinkState::Down => WARNING,
                 LinkState::Unknown => MUTED,
             };
-            pill(ui, state_color, &network.state.label().to_uppercase());
+            // "Connected" goes without saying unless every detail is asked for.
+            if detailed || network.state != LinkState::Up {
+                pill(ui, state_color, &network.state.label().to_uppercase());
+            }
         });
         if detailed && let Some(description) = &network.description {
             ui.label(egui::RichText::new(description).size(12.0).color(MUTED));
@@ -1013,9 +1065,11 @@ fn network_card(ui: &mut egui::Ui, network: &Network, detailed: bool, actions: &
         ui.add_space(4.0);
         if network.only_self_assigned_ipv4() {
             ui.label(
-                egui::RichText::new(
-                    "Self-assigned address only: no DHCP server answered. Check the cable, switch or a manual address.",
-                )
+                egui::RichText::new(if detailed {
+                    "Self-assigned address only: no DHCP server answered. Check the cable, switch or a manual address."
+                } else {
+                    "Self-assigned only: no DHCP answer"
+                })
                 .color(WARNING),
             );
         }
@@ -1031,7 +1085,7 @@ fn network_card(ui: &mut egui::Ui, network: &Network, detailed: bool, actions: &
             if i > 0 {
                 ui.separator();
             }
-            address_row(ui, address, actions);
+            address_row(ui, address, detailed, actions);
         }
         if detailed {
             let ipv6: Vec<&Address> = network.ipv6().collect();
@@ -1082,59 +1136,77 @@ fn join_ips(ips: &[std::net::IpAddr]) -> String {
         .join(", ")
 }
 
-fn address_row(ui: &mut egui::Ui, a: &Address, actions: &mut Actions) {
+fn address_row(ui: &mut egui::Ui, a: &Address, detailed: bool, actions: &mut Actions) {
     let ip = a.ip.to_string();
     let mask = a.mask_label();
     if ui.available_width() >= 520.0 {
         ui.horizontal(|ui| {
-            ui.vertical(|ui| address_value(ui, a, &ip, &mask));
+            ui.vertical(|ui| address_value(ui, a, &ip, &mask, detailed));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                address_actions(ui, &ip, &mask, actions);
+                address_actions(ui, &ip, &mask, detailed, actions);
             });
         });
     } else {
-        address_value(ui, a, &ip, &mask);
-        ui.horizontal(|ui| address_actions(ui, &ip, &mask, actions));
+        address_value(ui, a, &ip, &mask, detailed);
+        ui.horizontal(|ui| address_actions(ui, &ip, &mask, detailed, actions));
     }
 }
 
-fn address_value(ui: &mut egui::Ui, a: &Address, ip: &str, mask: &str) {
+fn address_value(ui: &mut egui::Ui, a: &Address, ip: &str, mask: &str, detailed: bool) {
+    // The origin is worth a line only when it is a warning, or on request.
+    let origin = a.origin_label().filter(|_| detailed);
+    if detailed || origin.is_some() || a.conflict {
+        ui.horizontal(|ui| {
+            if detailed {
+                ui.label(
+                    egui::RichText::new("IP ADDRESS")
+                        .size(10.0)
+                        .strong()
+                        .color(MUTED),
+                );
+            }
+            if let Some(origin) = origin {
+                ui.label(
+                    egui::RichText::new(origin.to_uppercase())
+                        .size(10.0)
+                        .color(if a.is_link_local() { WARNING } else { MUTED }),
+                );
+            }
+            if a.conflict {
+                pill(ui, WARNING, "ADDRESS CONFLICT");
+            }
+        });
+    }
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new("IP ADDRESS")
-                .size(10.0)
-                .strong()
-                .color(MUTED),
-        );
-        if let Some(origin) = a.origin_label() {
+        ui.add(egui::Label::new(egui::RichText::new(ip).size(30.0).strong()).selectable(true));
+        if !detailed {
             ui.label(
-                egui::RichText::new(origin.to_uppercase())
-                    .size(10.0)
-                    .color(if a.is_link_local() { WARNING } else { MUTED }),
+                egui::RichText::new(format!("/{}", a.prefix()))
+                    .size(18.0)
+                    .color(MUTED),
             );
         }
-        if a.conflict {
-            pill(ui, WARNING, "ADDRESS CONFLICT");
-        }
     });
-    ui.add(egui::Label::new(egui::RichText::new(ip).size(30.0).strong()).selectable(true));
-    ui.label(
-        egui::RichText::new(format!("Netmask  {mask}"))
-            .size(13.0)
-            .color(MUTED),
-    );
+    if detailed {
+        ui.label(
+            egui::RichText::new(format!("Netmask  {mask}"))
+                .size(13.0)
+                .color(MUTED),
+        );
+    }
 }
 
-fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, actions: &mut Actions) {
+fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, detailed: bool, actions: &mut Actions) {
     if primary_copy(ui, "Copy IP").clicked() {
         actions.copy = Some(CopyRequest {
             value: ip.into(),
             description: "IP address".into(),
         });
     }
-    if ui
-        .add_sized([92.0, 36.0], egui::Button::new("Copy mask"))
-        .clicked()
+    if detailed
+        && ui
+            .add_sized([92.0, 36.0], egui::Button::new("Copy mask"))
+            .clicked()
     {
         actions.copy = Some(CopyRequest {
             value: mask.into(),
@@ -1148,6 +1220,7 @@ fn address_actions(ui: &mut egui::Ui, ip: &str, mask: &str, actions: &mut Action
 fn display_details(
     ui: &mut egui::Ui,
     s: &Snapshot,
+    full: bool,
     offer: Option<display_match::MatchOffer>,
     actions: &mut Actions,
 ) {
@@ -1163,7 +1236,7 @@ fn display_details(
                 &format!("Desktop and output signal · {} found", displays.len()),
                 "These values stay separate so OS scaling, rotation and output conversion remain visible.",
             );
-            display_cards(ui, displays, true, offer, actions);
+            display_cards(ui, displays, full, offer, actions);
         }
     }
 }
@@ -1210,44 +1283,67 @@ fn display_card(
             }
             if d.differs() {
                 pill(ui, WARNING, "SIGNAL DIFFERS");
-            } else if d.matches() {
-                pill(ui, GOOD, "MATCHING");
             }
             if !duplicates.is_empty() {
                 pill(ui, ACCENT, "DUPLICATED");
             }
+            if let Some(rotation) = d.rotation.filter(|r| *r != Rotation::None) {
+                pill(ui, ACCENT, &rotation.label().to_uppercase());
+            }
         });
         ui.add_space(6.0);
         let timing = d.timing_label();
-        if ui.available_width() >= 600.0 {
+        if d.desktop.is_some() && d.desktop == d.signal {
+            // Desktop and signal are the same size (and not rotated): one box.
+            resolution(
+                ui,
+                "RESOLUTION",
+                d.signal,
+                timing.as_deref(),
+                detailed,
+                actions,
+            );
+        } else if ui.available_width() >= 600.0 {
             ui.columns(2, |cols| {
-                resolution(&mut cols[0], "DESKTOP", d.desktop, None, actions);
+                resolution(&mut cols[0], "DESKTOP", d.desktop, None, detailed, actions);
                 resolution(
                     &mut cols[1],
                     "ACTIVE SIGNAL",
                     d.signal,
                     timing.as_deref(),
+                    detailed,
                     actions,
                 );
             });
         } else {
-            resolution(ui, "DESKTOP", d.desktop, None, actions);
+            resolution(ui, "DESKTOP", d.desktop, None, detailed, actions);
             ui.add_space(8.0);
-            resolution(ui, "ACTIVE SIGNAL", d.signal, timing.as_deref(), actions);
+            resolution(
+                ui,
+                "ACTIVE SIGNAL",
+                d.signal,
+                timing.as_deref(),
+                detailed,
+                actions,
+            );
         }
         if d.differs() {
             ui.add_space(4.0);
-            let how = d
-                .gpu_scaling
-                .as_deref()
-                .map(|s| format!(" The graphics driver scales it ({s})."))
-                .unwrap_or_default();
-            ui.label(
-                egui::RichText::new(format!(
+            let how = d.gpu_scaling.as_deref();
+            let text = if detailed {
+                let how = how
+                    .map(|s| format!(" The graphics driver scales it ({s})."))
+                    .unwrap_or_default();
+                format!(
                     "The desktop canvas and the signal leaving the computer use different pixel sizes.{how}"
-                ))
-                .color(WARNING),
-            );
+                )
+            } else {
+                how.map_or_else(
+                    || "Scaled by the graphics driver".to_string(),
+                    |s| format!("Scaled by the graphics driver ({s})"),
+                )
+            };
+            ui.label(egui::RichText::new(text).color(WARNING));
             if let Some(offer) = offer
                 && let Some(request) =
                     display_match::match_button(ui, offer, d, !duplicates.is_empty())
@@ -1255,7 +1351,7 @@ fn display_card(
                 actions.match_display = Some(request);
             }
         }
-        if let Some(rotation) = d.rotation.filter(|r| *r != Rotation::None) {
+        if detailed && let Some(rotation) = d.rotation.filter(|r| *r != Rotation::None) {
             ui.label(
                 egui::RichText::new(format!(
                     "{}: the desktop is turned relative to the output signal.",
@@ -1264,7 +1360,7 @@ fn display_card(
                 .color(ACCENT),
             );
         }
-        if !duplicates.is_empty() {
+        if detailed && !duplicates.is_empty() {
             ui.label(
                 egui::RichText::new(format!(
                     "Shows the same desktop as {}.",
@@ -1312,14 +1408,14 @@ fn display_card(
                 rows.push(("Screen prefers (EDID)", format!("{preferred}{rate}")));
             }
             detail_grid(ui, &format!("display-{}", d.name), &rows);
+            ui.label(
+                egui::RichText::new(
+                    "A scaler, switcher or receiver downstream may change the signal again.",
+                )
+                .size(12.0)
+                .color(MUTED),
+            );
         }
-        ui.label(
-            egui::RichText::new(
-                "A scaler, switcher or receiver downstream may change the signal again.",
-            )
-            .size(12.0)
-            .color(MUTED),
-        );
     });
 }
 
@@ -1328,6 +1424,7 @@ fn resolution(
     label: &str,
     pixels: Option<Pixels>,
     timing: Option<&str>,
+    detailed: bool,
     actions: &mut Actions,
 ) {
     egui::Frame::new()
@@ -1368,7 +1465,8 @@ fn resolution(
                         description: format!("{label} resolution"),
                     });
                 }
-                if let Some(timing) = timing
+                if detailed
+                    && let Some(timing) = timing
                     && ui.button("Copy timing").clicked()
                 {
                     actions.copy = Some(CopyRequest {
@@ -1612,6 +1710,7 @@ mod tests {
             discovery: None,
             machines: machines::MachinesUi::default(),
             show_disconnected: false,
+            full_info: false,
             capture: None,
             display_match: display_match::DisplayMatch::default(),
             net: net_change::NetChangeUi::default(),
@@ -1628,7 +1727,13 @@ mod tests {
     }
 
     fn render_every_tab(app: &mut App) {
-        for size in [[420.0, 360.0], [780.0, 640.0]] {
+        for (size, full) in [
+            ([420.0, 360.0], false),
+            ([780.0, 640.0], false),
+            ([420.0, 360.0], true),
+            ([780.0, 640.0], true),
+        ] {
+            app.full_info = full;
             let ctx = egui::Context::default();
             for tab in [
                 Tab::Overview,
@@ -1762,6 +1867,50 @@ mod tests {
                 });
             });
         }
+    }
+
+    /// Every piece of text drawn in a frame.
+    fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+        out
+    }
+
+    /// The essentials by default; "Full info" adds masks, explanations and
+    /// detail rows. A display whose desktop and signal are the same size
+    /// shows one resolution box without a "matching" pill.
+    #[test]
+    fn full_info_toggles_details_and_identical_sizes_show_one_box() {
+        let mut app = app_with(model::demo());
+        app.tab = Tab::Displays;
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App| {
+            let _ = ctx.run(input([780.0, 2400.0], vec![]), |ctx| app.show(ctx));
+            texts(
+                &ctx.run(input([780.0, 2400.0], vec![]), |ctx| app.show(ctx))
+                    .shapes,
+            )
+        };
+        let compact = frame(&mut app);
+        assert!(compact.iter().any(|t| t == "RESOLUTION"), "{compact:?}");
+        assert!(compact.iter().any(|t| t == "Full info"));
+        assert!(!compact.iter().any(|t| t == "MATCHING"));
+        assert!(!compact.iter().any(|t| t == "GPU scaling"));
+        app.full_info = true;
+        let full = frame(&mut app);
+        assert!(full.iter().any(|t| t == "GPU scaling"), "{full:?}");
+        assert!(full.iter().any(|t| t == "Less info"));
+        app.tab = Tab::Network;
+        assert!(frame(&mut app).iter().any(|t| t.starts_with("Netmask")));
+        app.full_info = false;
+        assert!(!frame(&mut app).iter().any(|t| t.starts_with("Netmask")));
     }
 
     #[test]

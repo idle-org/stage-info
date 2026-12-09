@@ -404,9 +404,11 @@ impl App {
                 .changed();
             if !sharing {
                 ui.label(
-                    egui::RichText::new(
-                        "Sharing is off. This computer is not announced and others are not looked for. Everything else in Stage Info works normally.",
-                    )
+                    egui::RichText::new(if super::full_info(ui) {
+                        "Sharing is off. This computer is not announced and others are not looked for. Everything else in Stage Info works normally."
+                    } else {
+                        "Sharing is off."
+                    })
                     .color(MUTED),
                 );
                 return;
@@ -662,6 +664,7 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let full = super::full_info(ui);
             ui.horizontal_wrapped(|ui| {
                 if row.identity.role.is_empty() {
                     ui.label(egui::RichText::new("No role set").size(20.0).italics().color(MUTED));
@@ -678,14 +681,16 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new("COMPUTER").size(10.0).strong().color(MUTED));
                 ui.label(egui::RichText::new(&row.identity.name).strong());
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Stage Info {} · {}",
-                        row.identity.version, row.identity.os
-                    ))
-                    .size(12.0)
-                    .color(MUTED),
-                );
+                if full {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Stage Info {} · {}",
+                            row.identity.version, row.identity.os
+                        ))
+                        .size(12.0)
+                        .color(MUTED),
+                    );
+                }
             });
             let ips: Vec<String> = row
                 .identity
@@ -751,16 +756,19 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
                 }
             }
             let seen = match row.status {
+                PeerStatus::Online | PeerStatus::ListedOnly if !full => None,
                 PeerStatus::Online | PeerStatus::ListedOnly => {
                     let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
-                    format!("Seen via {}", via.join(" · "))
+                    Some(format!("Seen via {}", via.join(" · ")))
                 }
-                _ => format!(
+                _ => Some(format!(
                     "Last seen {}",
                     row.last_seen.map_or_else(|| "never".into(), ago)
-                ),
+                )),
             };
-            ui.label(egui::RichText::new(seen).size(12.0).color(if dim { WARNING } else { MUTED }));
+            if let Some(seen) = seen {
+                ui.label(egui::RichText::new(seen).size(12.0).color(if dim { WARNING } else { MUTED }));
+            }
             if row.status == PeerStatus::ListedOnly {
                 ui.label(
                     egui::RichText::new(
@@ -919,7 +927,7 @@ fn details_body(
     ui.add_space(6.0);
     collection_heading(ui, "NETWORK", snapshot.networks.as_ref().ok().map(Vec::len));
     match &snapshot.networks {
-        Ok(networks) => network_list(ui, networks, show_disconnected, actions),
+        Ok(networks) => network_list(ui, networks, true, show_disconnected, actions),
         Err(error) => {
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
         }
