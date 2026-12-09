@@ -204,6 +204,41 @@ pub fn launch_agent_path(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf
     )
 }
 
+/// The executable an entry for another copy starts ([`Status::Elsewhere`]):
+/// the quoted part when quoted, with Desktop Entry escapes undone when
+/// `desktop` (Linux/BSD), otherwise the whole command.
+pub fn command_executable(command: &str, desktop: bool) -> PathBuf {
+    let command = command.trim();
+    let Some(rest) = command.strip_prefix('"') else {
+        return PathBuf::from(command);
+    };
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => break,
+            '\\' if desktop => out.extend(chars.next()),
+            '%' if desktop && chars.clone().next() == Some('%') => {
+                chars.next();
+                out.push('%');
+            }
+            _ => out.push(c),
+        }
+    }
+    PathBuf::from(out)
+}
+
+/// The other copy the sign-in entry starts, if it starts one.
+pub fn other_copy() -> Option<PathBuf> {
+    match status().ok()? {
+        Status::Elsewhere(command) => Some(command_executable(
+            &command,
+            cfg!(unix) && !cfg!(target_os = "macos"),
+        )),
+        _ => None,
+    }
+}
+
 fn this_exe() -> Result<PathBuf, String> {
     std::env::current_exe()
         .map_err(|e| format!("Stage Info could not find its own executable: {e}"))
@@ -489,6 +524,19 @@ mod tests {
         assert_eq!(
             agent_status(Some(&agent), Path::new("/Other/stage-info")),
             Status::Elsewhere("/Applications/A &amp; B/stage-info".into())
+        );
+    }
+
+    #[test]
+    fn other_copies_executables_are_read_back() {
+        for exe in [r"C:\Old Copy\stage-info.exe", "/opt/old $copy%/stage-info"] {
+            let exe = Path::new(exe);
+            assert_eq!(command_executable(&run_command(exe), false), exe);
+            assert_eq!(command_executable(&exec_value(exe), true), exe);
+        }
+        assert_eq!(
+            command_executable(" /Applications/Stage Info/stage-info ", false),
+            Path::new("/Applications/Stage Info/stage-info")
         );
     }
 

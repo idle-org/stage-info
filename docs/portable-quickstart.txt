@@ -28,4 +28,7 @@ send the desktop's own size; keep it within 15 seconds or the previous signal
 comes back automatically.
 No installation, administrator access, Python, or external command is required.
 Optional stage-info.json preferences belong beside the executable; the role,
-sharing switch and added machines are saved there when changed.
+sharing switch and added machines are saved there when changed. A new copy
+without one copies a previous copy's preferences (from the sign-in entry's
+copy, the neighbouring folders, Downloads, Documents or Desktop) at its first
+start; requests from other machines stay off until turned on again.

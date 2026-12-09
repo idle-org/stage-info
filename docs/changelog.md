@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A new version keeps the previous one's settings.** A copy started without
+  `stage-info.json` looks for the most recently saved preferences of another
+  copy (the one the sign-in entry starts, sibling release or Config Central
+  version folders, Downloads, Documents, Desktop; bounded search), copies them
+  beside itself and says where they came from. Permissions for other
+  machines' requests (remote launch, auto-accept, network changes) are turned
+  off and must be turned on again. Format unchanged; tested with unit tests,
+  not yet tried on Windows.
+
 - **Machines tab: shorter discovery status, after the list.** The channel
   status moved below the machines; without **Full info** it is one line
   (**Finding machines** Working, Limited with how many ways work, Not working

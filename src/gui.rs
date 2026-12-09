@@ -84,6 +84,8 @@ pub struct App {
     config_path: Option<PathBuf>,
     config_error: Option<String>,
     save_error: Option<String>,
+    /// Preferences copied from a previous copy at start-up, until dismissed.
+    recovered: Option<crate::recover::Recovered>,
     copied: Option<CopyNotice>,
     /// Text being edited for the machine role; `None` when not editing.
     role_edit: Option<String>,
@@ -122,6 +124,7 @@ impl App {
             config_path,
             config_error,
             save_error: None,
+            recovered: None,
             copied: None,
             role_edit: None,
             window_title: String::new(),
@@ -139,6 +142,16 @@ impl App {
         app.restore_network_journal();
         app.refresh();
         app
+    }
+
+    /// Preferences were taken from a previous copy: keep them beside this
+    /// one and say where they came from.
+    pub fn recovered(&mut self, found: crate::recover::Recovered) {
+        if self.demo {
+            return;
+        }
+        self.save_config();
+        self.recovered = Some(found);
     }
 
     /// Debug: save a screenshot of every demo scene into `dir`, then close.
@@ -709,6 +722,20 @@ impl App {
                 "DEMO DATA",
                 "These are examples. They do not describe this computer.",
             );
+        }
+        if let Some(found) = &self.recovered {
+            let mut text = format!(
+                "The role and settings were copied from the previous copy at {}.",
+                found.from.display()
+            );
+            if found.remote_reset {
+                text.push_str(" Requests from other machines (start applications, change the network, accept without asking) are off until you turn them on again here.");
+            }
+            banner(ui, ACCENT, "PREFERENCES RECOVERED", &text);
+            if ui.small_button("Dismiss").clicked() {
+                self.recovered = None;
+            }
+            ui.add_space(6.0);
         }
         if let Some(e) = &self.save_error {
             banner(
@@ -1718,6 +1745,7 @@ mod tests {
             config_path: None,
             config_error: None,
             save_error: None,
+            recovered: None,
             copied: None,
             role_edit: None,
             window_title: String::new(),

@@ -9,7 +9,10 @@ size on Windows when you ask (below). All screenshots use labelled example data.
 
 Run `stage-info.exe` (Windows) or `stage-info` (Linux, macOS). No installation or
 administrator rights are needed. Keep the folder anywhere; preferences are saved
-in `stage-info.json` beside the program.
+in `stage-info.json` beside the program. When you unpack a newer version into a
+new folder, its first start copies the role and settings of your most recently
+used previous copy (it names the file it used); permissions for other machines'
+requests stay off until you turn them on again.
 
 ## 1. Set the machine role
 

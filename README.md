@@ -61,7 +61,8 @@ or *"why is the projector getting 4K?"*. Stage Info answers in one look:
 
 That's it: nothing to install, no administrator access needed. Settings are
 saved in `stage-info.json` next to the program, so a USB stick keeps its roles
-and machine list from one computer to the next.
+and machine list from one computer to the next. A newer version unpacked into
+a new folder copies the previous copy's settings at its first start.
 
 > [!TIP]
 > On Windows, the firewall asks the first time Stage Info starts. Allow it on

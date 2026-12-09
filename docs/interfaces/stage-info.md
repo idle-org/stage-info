@@ -65,6 +65,23 @@ place, keeps the change for the session and shows a notice. Tab changes are not
 saved. Serialization preserves field values, but not whitespace, key order or
 unknown text; JSON comments are unsupported.
 
+**Preferences of a previous copy.** When the implicit file does not exist
+(no `--config`, not demo mode), Stage Info looks, before its window opens, for
+another copy's `stage-info.json`: one with a `stage-info.exe` or `stage-info`
+executable beside it, other than its own. It looks beside the copy the sign-in
+entry starts (when that is another copy), then up to three folders below the
+folder holding this copy's release folders (above `stage-info…`, `versions`
+and version-number folders, otherwise the executable folder's parent), then up
+to three folders below the user's Downloads, Documents and Desktop (also
+OneDrive's); at most 2000 folders per root, links not followed. The most
+recently modified readable file wins (any version 1 to 5, migrated as above);
+unreadable ones are skipped. Its values are kept except
+`allow_remote_launch`, `auto_accept_remote_launch`,
+`allow_remote_network_changes` and the applications' `auto_accept`, which are
+turned off. The result is saved at once as this copy's file (a failed save is
+shown as usual), the window names the source file, and the source is never
+changed. Implemented and tested in `src/recover.rs`.
+
 The file is portable between supported operating systems. It contains no
 collected observations or computer identifiers, but `role` and `manual_peers`
 describe the show network. Demo mode is never saved.

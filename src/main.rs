@@ -69,10 +69,29 @@ fn main() -> ExitCode {
     }
 
     let config_path = config_location(&args);
-    let config = match &config_path {
+    let mut config = match &config_path {
         Some(path) => Config::load(path, args.config.is_some()),
         None => Err("Cannot locate the executable to find stage-info.json".into()),
     };
+    // A new copy without preferences takes a previous copy's (never with
+    // example data or an explicit --config).
+    let mut recovered = None;
+    if let (Some(path), Ok(exe), false, None) = (
+        &config_path,
+        std::env::current_exe(),
+        args.demo,
+        &args.config,
+    ) && config.is_ok()
+        && let Some(found) = stage_info::recover::find(
+            path,
+            &exe,
+            platform::autostart::other_copy().as_deref(),
+            |key| std::env::var(key).ok(),
+        )
+    {
+        config = Ok(found.config.clone());
+        recovered = Some(found);
+    }
     let renderer = match args.renderer {
         Renderer::Auto | Renderer::Glow => eframe::Renderer::Glow,
         #[cfg(windows)]
@@ -100,7 +119,10 @@ fn main() -> ExitCode {
             ..Default::default()
         },
         Box::new(move |_| {
-            let app = gui::App::new(config, config_path, demo);
+            let mut app = gui::App::new(config, config_path, demo);
+            if let Some(found) = recovered {
+                app.recovered(found);
+            }
             Ok(Box::new(match capture {
                 Some(dir) => app.with_capture(dir),
                 None => app,
