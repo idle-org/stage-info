@@ -116,7 +116,11 @@ signal size. The status tells you whether it answers now:
 | NOT RESPONDING | Silent for a few seconds: busy, unplugged or asleep |
 | OFFLINE | Gone for 30 s or more, or Stage Info was closed there |
 
-Click a machine, or right-click it for a menu, to open everything it shares:
+Click a machine, or right-click it for a menu, to open its details: role,
+status, addresses, networks, displays and show applications. **Full info** in
+that window (or in the header) adds its Stage Info version, the channels that
+reach it, when it was last heard, every network and display detail and the
+computer section:
 
 ![Machine details](images/08-machine-details.png)
 
@@ -129,8 +133,9 @@ again.
 - Both computers need **Share this computer and find other machines** ticked.
 - On another subnet or VLAN, or on Wi-Fi with client isolation, type its IP
   under **Add a machine by IP address**.
-- The channel list on the Machines tab says which way of finding machines works
-  and why another does not.
+- Below the machines, **Finding machines** says whether discovery works
+  (Working, Limited, Not working); with **Full info** it lists each channel
+  (mDNS, its backup port, broadcast, direct) and why one does not work.
 
 ### Show applications
 

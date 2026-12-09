@@ -19,6 +19,8 @@ pub(super) struct MachinesUi {
     manual_input: String,
     add_error: Option<String>,
     pub(super) details_open: Option<String>,
+    /// The details window shows everything (reset each time one opens).
+    details_full: bool,
     show_disconnected: bool,
 }
 
@@ -165,6 +167,34 @@ impl Row {
 
     fn first_ip(&self) -> Option<String> {
         self.identity.addresses.first().map(ToString::to_string)
+    }
+}
+
+/// One word for every discovery channel together, a short detail and its color.
+fn overall_health(health: &[(Channel, Health)]) -> (&'static str, String, egui::Color32) {
+    let count = |f: fn(&Health) -> bool| health.iter().filter(|(_, h)| f(h)).count();
+    let total = health.len();
+    let working = count(|h| matches!(h, Health::Working(_)));
+    let starting = count(|h| matches!(h, Health::Starting));
+    let degraded = count(|h| matches!(h, Health::Degraded(_)));
+    let failed = count(|h| matches!(h, Health::Failed(_)));
+    if starting == total || (working == 0 && degraded == 0 && starting > 0) {
+        ("Starting", String::new(), MUTED)
+    } else if failed + degraded == 0 {
+        let detail = if starting > 0 {
+            "some ways still starting"
+        } else {
+            ""
+        };
+        ("Working", detail.into(), GOOD)
+    } else if working + degraded == 0 {
+        ("Not working", "Full info shows why".into(), WARNING)
+    } else {
+        (
+            "Limited",
+            format!("{working} of {total} ways work · Full info shows why"),
+            WARNING,
+        )
     }
 }
 
@@ -384,6 +414,7 @@ impl App {
         for row in &rows {
             peer_card(ui, row, actions);
         }
+        self.channels_card(ui);
         if self.discovery.is_some() || self.demo {
             self.manual_section(ui, actions);
         }
@@ -413,20 +444,47 @@ impl App {
                 );
                 return;
             }
-            let Some(discovery) = &self.discovery else {
+            if self.discovery.is_none() {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label("Starting after the first reading…");
                 });
+            }
+        });
+        ui.add_space(8.0);
+        if toggled {
+            self.set_sharing(sharing);
+        }
+    }
+
+    /// How finding machines works, after the list: one line, or every channel
+    /// with its detail under Full info.
+    fn channels_card(&self, ui: &mut egui::Ui) {
+        let Some(discovery) = &self.discovery else {
+            return;
+        };
+        if !self.config.sharing {
+            return;
+        }
+        let health: Vec<(Channel, Health)> = discovery
+            .state()
+            .health
+            .iter()
+            .map(|(c, h)| (*c, h.clone()))
+            .collect();
+        ui.add_space(4.0);
+        super::card(ui, |ui| {
+            if !super::full_info(ui) {
+                let (word, detail, color) = overall_health(&health);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Finding machines").size(13.0));
+                    ui.label(egui::RichText::new(word).size(13.0).strong().color(color));
+                    ui.label(egui::RichText::new(detail).size(12.0).color(MUTED));
+                })
+                .response
+                .on_hover_text("Full info shows each way of finding machines");
                 return;
-            };
-            let health: Vec<(Channel, Health)> = discovery
-                .state()
-                .health
-                .iter()
-                .map(|(c, h)| (*c, h.clone()))
-                .collect();
-            ui.add_space(4.0);
+            }
             egui::Grid::new("discovery-health")
                 .num_columns(3)
                 .spacing([14.0, 6.0])
@@ -455,10 +513,6 @@ impl App {
                 .color(MUTED),
             );
         });
-        ui.add_space(8.0);
-        if toggled {
-            self.set_sharing(sharing);
-        }
     }
 
     fn manual_section(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
@@ -542,6 +596,7 @@ impl App {
                 discovery.set_viewing(Some(&id));
             }
             self.machines.details_open = Some(id);
+            self.machines.details_full = false;
         }
         if let Some(id) = actions.forget.take() {
             if let Some(discovery) = &self.discovery {
@@ -596,11 +651,27 @@ impl App {
                     ui.label("This machine is no longer listed.");
                     return;
                 };
+                let header_full = super::full_info(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    let mut full = self.machines.details_full || header_full;
+                    let response = ui
+                        .add_enabled_ui(!header_full, |ui| ui.toggle_value(&mut full, "Full info"))
+                        .inner;
+                    if header_full {
+                        response.on_disabled_hover_text("Full info is on in the header");
+                    } else if response
+                        .on_hover_text("Everything this machine shares")
+                        .changed()
+                    {
+                        self.machines.details_full = full;
+                    }
+                });
                 details_body(
                     ui,
                     &row,
                     snapshot.as_ref(),
                     age,
+                    self.machines.details_full || header_full,
                     &mut self.machines.show_disconnected,
                     actions,
                 );
@@ -829,11 +900,15 @@ fn peer_card(ui: &mut egui::Ui, row: &Row, actions: &mut Actions) {
     ui.add_space(8.0);
 }
 
+/// A machine's details: role, status, addresses, network, displays and
+/// applications; with `full`, also its version, channels, timings, every
+/// network and display detail and the computer section.
 fn details_body(
     ui: &mut egui::Ui,
     row: &Row,
     snapshot: Option<&Snapshot>,
     age: Option<Duration>,
+    full: bool,
     show_disconnected: &mut bool,
     actions: &mut Actions,
 ) {
@@ -864,27 +939,31 @@ fn details_body(
         .map(ToString::to_string)
         .collect();
     let via: Vec<&str> = row.channels.iter().map(|c| c.label()).collect();
-    let rows = vec![
+    let mut rows = vec![
         ("Computer", row.identity.name.clone()),
         ("Addresses", addresses.join(", ")),
-        (
-            "Stage Info",
-            format!("{} on {}", row.identity.version, row.identity.os),
-        ),
-        (
-            "Reached via",
-            if via.is_empty() {
-                "nothing recently".into()
-            } else {
-                via.join(", ")
-            },
-        ),
-        (
-            "Last seen",
-            row.last_seen.map_or_else(|| "never".into(), ago),
-        ),
-        ("Details read", age.map_or_else(|| "not yet".into(), ago)),
     ];
+    if full {
+        rows.extend([
+            (
+                "Stage Info",
+                format!("{} on {}", row.identity.version, row.identity.os),
+            ),
+            (
+                "Reached via",
+                if via.is_empty() {
+                    "nothing recently".into()
+                } else {
+                    via.join(", ")
+                },
+            ),
+            (
+                "Last seen",
+                row.last_seen.map_or_else(|| "never".into(), ago),
+            ),
+            ("Details read", age.map_or_else(|| "not yet".into(), ago)),
+        ]);
+    }
     detail_grid(ui, &format!("peer-ident-{}", row.id), &rows);
     let Some(snapshot) = snapshot else {
         let message = row
@@ -920,7 +999,7 @@ fn details_body(
     ui.add_space(6.0);
     collection_heading(ui, "NETWORK", snapshot.networks.as_ref().ok().map(Vec::len));
     match &snapshot.networks {
-        Ok(networks) => network_list(ui, networks, true, show_disconnected, actions),
+        Ok(networks) => network_list(ui, networks, full, show_disconnected, actions),
         Err(error) => {
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
         }
@@ -933,7 +1012,7 @@ fn details_body(
     match &snapshot.displays {
         Ok(displays) => {
             for display in displays {
-                display_card(ui, displays, display, true, None, actions);
+                display_card(ui, displays, display, full, None, actions);
                 ui.add_space(8.0);
             }
         }
@@ -941,12 +1020,14 @@ fn details_body(
             ui.label(egui::RichText::new(format!("Unavailable there: {error}")).color(WARNING));
         }
     }
-    collection_heading(ui, "COMPUTER", None);
-    detail_grid(
-        ui,
-        &format!("peer-system-{}", row.id),
-        &super::system_rows(snapshot.system.as_ref()),
-    );
+    if full {
+        collection_heading(ui, "COMPUTER", None);
+        detail_grid(
+            ui,
+            &format!("peer-system-{}", row.id),
+            &super::system_rows(snapshot.system.as_ref()),
+        );
+    }
     collection_heading(
         ui,
         "SHOW APPLICATIONS",
@@ -966,6 +1047,79 @@ fn details_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_are_short_until_full_info() {
+        let row = &demo_rows()[0];
+        let snapshot = model::demo();
+        let shown = |full: bool| {
+            let ctx = egui::Context::default();
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut actions = Actions::default();
+                    let mut disconnected = false;
+                    details_body(
+                        ui,
+                        row,
+                        Some(&snapshot),
+                        None,
+                        full,
+                        &mut disconnected,
+                        &mut actions,
+                    );
+                });
+            });
+            fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+                    egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            output.shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+            out
+        };
+        let short = shown(false);
+        let full = shown(true);
+        for text in ["Addresses", "NETWORK", "DISPLAYS"] {
+            assert!(short.iter().any(|t| t == text), "{text}");
+        }
+        for text in ["COMPUTER", "Reached via", "Last seen"] {
+            assert!(!short.iter().any(|t| t == text), "{text}");
+            assert!(full.iter().any(|t| t == text), "{text}");
+        }
+    }
+
+    #[test]
+    fn channel_health_is_summarized_in_one_word() {
+        use Health::*;
+        let of = |list: Vec<Health>| {
+            let health: Vec<(Channel, Health)> = list
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| (Channel::ALL[i], h))
+                .collect();
+            overall_health(&health).0
+        };
+        assert_eq!(of(vec![]), "Starting");
+        assert_eq!(of(vec![Starting, Starting]), "Starting");
+        assert_eq!(
+            of(vec![Working("a".into()), Working("b".into())]),
+            "Working"
+        );
+        assert_eq!(of(vec![Working("a".into()), Failed("b".into())]), "Limited");
+        assert_eq!(of(vec![Working("a".into()), Starting]), "Working");
+        assert_eq!(
+            of(vec![Degraded("a".into()), Failed("b".into())]),
+            "Limited"
+        );
+        assert_eq!(of(vec![Failed("a".into()), Starting]), "Starting");
+        assert_eq!(
+            of(vec![Failed("a".into()), Failed("b".into())]),
+            "Not working"
+        );
+    }
 
     #[test]
     fn demo_rows_cover_every_status_and_titles_fall_back_to_the_name() {

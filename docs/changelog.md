@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Machines tab: shorter discovery status, after the list.** The channel
+  status moved below the machines; without **Full info** it is one line
+  (**Finding machines** Working, Limited with how many ways work, Not working
+  or Starting), with **Full info** the per-channel list as before.
+- **Machine details: short by default, with a Full info button.** The details
+  window shows role, status, addresses, networks, displays and applications;
+  its **Full info** button (reset each time it opens, always on when Full info
+  is on in the header) adds version, channels, timings, every network and
+  display detail and the computer section. Tested with unit tests.
+
 - **Applications are found in their usual install folders.** Each catalog
   application lists where its installers put it, searched under Program Files,
   Program Files (x86), `ProgramW6432`, `%LOCALAPPDATA%\Programs` and
